@@ -4,6 +4,7 @@ import { UserProfile } from "./components/UserProfile";
 import { MessageSearch } from "./components/MessageSearch";
 import { SidebarResize } from "./components/SidebarResize";
 import { isMessageContinuation } from "./lib/message-layout";
+import { useMessagePagination, VISIBLE_MESSAGE_PAGE_SIZE } from "./lib/use-message-pagination";
 import { messageDayLabel } from "./lib/message-dates";
 import { FriendsPanel, FriendActions } from "./components/Friends";
 import { useFriendships } from "./lib/use-friendships";
@@ -62,6 +63,7 @@ import { assignSpaceChannel, createSpaceCategory } from "./lib/space-management"
 import { IncomingCallDialog } from "./components/IncomingCallDialog";
 import { EmojiPicker } from "./components/EmojiPicker";
 import { ChatMessage } from "./components/ChatMessage";
+import { MessageRowBoundary } from "./components/MessageRowBoundary";
 import { SpaceManagement } from "./components/SpaceManagement";
 import { matchesMessage, mergeMessages } from "./lib/chat-experience";
 import { loadMessageExtras, toggleMessageReaction, toggleMessagePin, updateEncryptedMessage, deleteEncryptedMessage, markConversationRead, getConversationUnreads, type MessageExtras, type ConversationUnread } from "./lib/message-actions";
@@ -266,6 +268,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     return () => { wide.removeEventListener("change", update); desktop.removeEventListener("change", update); };
   }, []);
   const lineaDesktop = theme === "linea" && desktopLayout;
+  const compactChatTools = lineaDesktop || (theme === "abissi" && wideLayout);
   const isMobile = useMobileLayout();
   const [mobileBrowsing, setMobileBrowsing] = useState(true);
   const [mobileActions, setMobileActions] = useState(false);
@@ -462,7 +465,14 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     clearPendingFile(); setSearch("");
   }, [activeConversationId]);
   const pinnedMessageIds = useMemo(() => new Set(extras.pins.map(pin => pin.message_id)), [extras.pins]);
-  const filteredMessages = useMemo(() => (historyResults ?? messages).filter(message => matchesMessage(message, search) && (!showPins || pinnedMessageIds.has(message.id))), [messages, historyResults, search, showPins, pinnedMessageIds]);
+  const filteredMessages = useMemo(() => {
+    const source = historyResults ?? messages;
+    if (!search && !showPins) return source;
+    return source.filter(message => matchesMessage(message, search) && (!showPins || pinnedMessageIds.has(message.id)));
+  }, [messages, historyResults, search, showPins, pinnedMessageIds]);
+  const pagination = useMessagePagination(messages, activeConversationId);
+  const browsingHistory = !search && !showPins && !historyResults;
+  const displayedMessages = browsingHistory ? pagination.displayed : filteredMessages;
   const messageLookup = useMemo(()=>new Map(messages.map(message=>[message.id,message])),[messages]);
   const refreshExtras = useCallback(async (id: string) => {
     const next = await loadMessageExtras(id);
@@ -471,15 +481,29 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   const loadOlder = async () => {
     if (!activeConversationId || !roomKey || !messages.length || loadingOlder) return;
     const id = activeConversationId;
+    const preservePosition = () => {
+      const element = messagesRef.current;
+      const anchor = element ? captureChatScrollAnchor(element) : null;
+      olderScrollAnchor.current = anchor ? { conversationId: id, anchor } : null;
+      setAwayFromBottom(true);
+    };
+    if (browsingHistory && pagination.hasMore) {
+      preservePosition();
+      pagination.loadMore();
+      return;
+    }
     setLoadingOlder(true);
     try {
       const first = messages[0];
       const older = await loadAndDecryptMessages(id, roomKey, members, { before: { createdAt: first.createdAt, id: first.id } });
       if (activeIdRef.current !== id) return;
-      const element = messagesRef.current;
-      const anchor = element ? captureChatScrollAnchor(element) : null;
-      olderScrollAnchor.current = anchor ? {conversationId:id, anchor} : null;
-      setMessages(current => mergeMessages(current, older)); setHasOlder(older.length === 200);
+      setHasOlder(older.length === 200);
+      if (!older.length) return;
+      preservePosition();
+      if (browsingHistory) {
+        pagination.setAnchor(older[Math.max(0, older.length - VISIBLE_MESSAGE_PAGE_SIZE)]);
+      }
+      setMessages(current => mergeMessages(current, older));
     } catch (error) { setToast(readableError(error)); } finally { setLoadingOlder(false); }
   };
   const searchHistory = async () => {
@@ -524,7 +548,17 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     if(!activeConversationId||!roomKey)return;const roomId=activeConversationId;
     closeMessageSearch();setShowPins(false);
     if(!search&&!showPins&&revealMessage(id))return;
-    try{const rows=messageLookup.has(id)?[]:await loadAndDecryptMessages(roomId,roomKey,members,{ids:[id]});if(activeIdRef.current!==roomId)return;if(!messageLookup.has(id)&&!rows.length){setToast('Il messaggio originale non è più disponibile.');return;}replyJump.current={conversationId:roomId,messageId:id};setAwayFromBottom(true);setMessages(current=>mergeMessages(current,rows));}
+    try {
+      const known = messageLookup.get(id);
+      const rows = known ? [] : await loadAndDecryptMessages(roomId, roomKey, members, { ids: [id] });
+      if (activeIdRef.current !== roomId) return;
+      const target = known ?? rows.find(message => message.id === id);
+      if (!target) { setToast("Il messaggio originale non è più disponibile."); return; }
+      replyJump.current = { conversationId: roomId, messageId: id };
+      pagination.include(target);
+      setAwayFromBottom(true);
+      setMessages(current => mergeMessages(current, rows));
+    }
     catch(error){setToast(readableError(error));}
   };
   useEffect(() => {
@@ -1051,7 +1085,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
               void playChatSound(mentioned ? "mention" : "receive");
             }
           }
-          setMessages((currentMessages) => currentMessages.some((message) => message.id === row.id) ? currentMessages : [...currentMessages, {
+          setMessages((currentMessages) => currentMessages.some((message) => message.id === row.id) ? currentMessages : mergeMessages(currentMessages, [{
             id: row.id,
             senderId: row.sender_id,
             author: sender?.display_name ?? "Membro",
@@ -1061,7 +1095,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
             replyId, mentions, editedAt: row.updated_at,
             encrypted,
             attachment,
-          }]);
+          }]));
           if (activeConversation.kind === "group_dm") {
             const preview = attachment ? (body ? `📷 ${body}` : "📷 Immagine") : body;
             setDmDetails((prev) => ({
@@ -1130,12 +1164,34 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   useLayoutEffect(() => {
     const pending = olderScrollAnchor.current;
     olderScrollAnchor.current = null;
-    if (pending && pending.conversationId === activeConversationId && messagesRef.current) {
-      restoreChatScrollAnchor(messagesRef.current, pending.anchor);
+    const jump = replyJump.current;
+    if (jump) {
+      if (jump.conversationId !== activeConversationId || revealMessage(jump.messageId)) replyJump.current = null;
+      return;
     }
-    const jump=replyJump.current;
-    if(jump){if(jump.conversationId!==activeConversationId||revealMessage(jump.messageId))replyJump.current=null;}
-  }, [messages, activeConversationId]);
+    const pane = messagesRef.current;
+    if (!pending || pending.conversationId !== activeConversationId || !pane) return;
+    restoreChatScrollAnchor(pane, pending.anchor);
+
+    // WebView2 can replace estimated heights once new rows enter the viewport.
+    const detach = () => {
+      pane.removeEventListener("wheel", cancel);
+      pane.removeEventListener("pointerdown", cancel);
+    };
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      detach();
+    };
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        detach();
+        restoreChatScrollAnchor(pane, pending.anchor);
+      });
+    });
+    pane.addEventListener("wheel", cancel, { once: true, passive: true });
+    pane.addEventListener("pointerdown", cancel, { once: true });
+    return cancel;
+  }, [displayedMessages, activeConversationId]);
 
   useEffect(() => {
     if (!awayFromBottom && !search && !showPins) messageEnd.current?.scrollIntoView({ behavior: "instant" });
@@ -1630,7 +1686,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
               {activeConversation.kind === "group_dm" && (activeConversation.identity_customized || members.length > 2) && <button onClick={() => openGroupInvite(activeConversation)} aria-label="Invita al gruppo" title="Invita al gruppo"><UserPlus size={19}/></button>}
               {activeConversation.kind === "voice_channel" && <button onClick={()=>void copyText(`hush://channel/${activeConversation.id}`).then(()=>setToast("Link del canale copiato")).catch(()=>setToast("Impossibile copiare il link."))} aria-label="Copia link del canale" title="Condividi questo canale"><Copy size={17}/></button>}{activeSpace ? <button onClick={createInvite} aria-label="Copia invito"><UserPlus size={19} /></button> : null}
               {["channel", "voice_channel"].includes(activeConversation.kind) && activeSpace?.owner_id === session.user.id ? <button onClick={deleteChannel} aria-label="Elimina canale"><Trash2 size={17} /></button> : null}
-              {lineaDesktop && activeConversation.kind !== "voice_channel" && <button type="button" className="linea-pins" aria-label={`Messaggi fissati (${extras.pins.length})`} aria-pressed={showPins} onClick={togglePinnedMessages} title={`Messaggi fissati (${extras.pins.length})`}><Pin size={17} /></button>}
+              {compactChatTools && activeConversation.kind !== "voice_channel" && <button type="button" className="linea-pins" aria-label={`Messaggi fissati (${extras.pins.length})`} aria-pressed={showPins} onClick={togglePinnedMessages} title={`Messaggi fissati (${extras.pins.length})`}><Pin size={17} /></button>}
               {activeConversation.kind !== "voice_channel" && !lineaDesktop ? <button className="message-search-trigger" onClick={openMessageSearch} aria-label="Cerca nei messaggi" aria-expanded={showSearch} aria-controls={showSearch?"message-search":undefined} title="Cerca nei messaggi · Ctrl+K"><Search size={17} /></button> : null}
             </div>) : null;
 
@@ -1733,7 +1789,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       <div className="channel-heading"><button className="conversation-identity-trigger" title="Nome, descrizione e aspetto" disabled={!activeConversation} onClick={()=>activeConversation&&setIdentityTarget({kind:"conversation",id:activeConversation.id,value:activeConversation,readOnly:!!activeConversation.space_id&&!canManageSpace})}><strong>{(activeConversation && !activeConversation.identity_customized && !activeConversation.description && !activeConversation.icon_data && !activeSpaceId && dmDetails[activeConversation.id]?.recipient?.display_name) ? dmDetails[activeConversation.id].recipient!.display_name : (activeConversation?.name ?? (activeSpaceId ? "Il tuo spazio Hush" : "Amici"))}</strong>{activeConversation?.description&&<small title={activeConversation.description}>{activeConversation.description}</small>}</button><span>{activeConversation ? activeConversation.kind === "voice_channel" ? `${members.length} membri · canale vocale` : `${members.length} membri` : `Benvenuto, ${profile.display_name}`}</span></div>
       {isMobile && activeConversation ? <div className="mobile-header-actions"><button onClick={() => startCall(activeConversation, false)} aria-label="Avvia chiamata"><Phone size={21}/></button>{activeConversation.kind !== "voice_channel" && <button onClick={openMessageSearch} aria-label="Cerca nei messaggi"><Search size={21}/></button>}<button onClick={() => setMobileActions(true)} aria-label="Altre azioni della chat"><MoreHorizontal size={21}/></button></div> : conversationActions}
       {memberToggle}
-      {lineaDesktop && wideLayout && activeConversation && activeConversation.kind !== "voice_channel" && keyStatus === "ready" && <button type="button" className="linea-trust-button" aria-label="Dettagli della cifratura" aria-expanded={showCipher} title="Cifratura end-to-end attiva" onClick={() => setShowCipher(current => !current)}><LockKeyhole size={15} /></button>}
+      {compactChatTools && wideLayout && activeConversation && activeConversation.kind !== "voice_channel" && keyStatus === "ready" && <button type="button" className="linea-trust-button" aria-label="Dettagli della cifratura" aria-expanded={showCipher} title="Cifratura end-to-end attiva" onClick={() => setShowCipher(current => !current)}><LockKeyhole size={15} /></button>}
       {lineaDesktop && activeConversation && activeConversation.kind !== "voice_channel" && <button type="button" className="linea-message-search" aria-label="Cerca nei messaggi del canale" aria-expanded={showSearch} aria-controls={showSearch ? "message-search" : undefined} onClick={openMessageSearch} title="Cerca nei messaggi · Ctrl+K"><span>Cerca in {activeConversation.name}</span><Search size={15} /></button>}
     </header>
   );
@@ -1745,18 +1801,19 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       role: rolesForUser(roleContext, person.id)[0],
       presence: person.id === session.user.id ? userStatus : remoteStatuses[person.id] === "dnd" ? "dnd" : online.has(person.id) ? "online" : "invisible",
     }));
-    if (!lineaDesktop || !activeSpaceId) return [{ id: "all", label: "", rows }];
+    const groupByPresence = theme === "abissi";
+    if (!groupByPresence && (!lineaDesktop || !activeSpaceId)) return [{ id: "all", label: "", rows }];
     const sections = new Map<string, { id: string; label: string; position: number; rows: typeof rows }>();
     for (const row of rows) {
       const offline = row.presence === "invisible";
-      const role = offline ? undefined : row.role;
+      const role = offline || groupByPresence ? undefined : row.role;
       const id = role?.id ?? (offline ? "offline" : "online");
       const section = sections.get(id) ?? { id, label: role?.name ?? (offline ? "Offline" : "Online"), position: role?.position ?? (offline ? -2 : -1), rows: [] };
       section.rows.push(row);
       sections.set(id, section);
     }
     return [...sections.values()].sort((a, b) => b.position - a.position);
-  }, [activeSpaceId, lineaDesktop, members, onlineUserIds, profile, remoteStatuses, roleContext, session.user.id, userStatus]);
+  }, [activeSpaceId, lineaDesktop, members, onlineUserIds, profile, remoteStatuses, roleContext, session.user.id, theme, userStatus]);
 
   // Keep the transcript stable while composer state changes and dispatch to the latest actions.
   const messageActions = useRef({ openHushLink, jumpToMessage, editMessage, openUserProfile });
@@ -1771,7 +1828,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   const canManageMessages = activePermissions.includes("manage_messages");
   const groupAdjacentMessages = !search && !showPins;
   const messageRows = useMemo(() => {
-    if (!timelineRoom || !filteredMessages.length) return [];
+    if (!timelineRoom || !displayedMessages.length) return [];
     const conversationId = timelineRoom.id;
     const selfId = session.user.id;
     const myRoleIds = rolesForUser(roleContext, selfId).map(role => role.id);
@@ -1785,7 +1842,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     }
     const mentionContext = { roles: roleContext, members, conversationId, spaceId: timelineRoom.space_id ?? "" };
     let previousDate: string | undefined;
-    return filteredMessages.map((message, index) => {
+    return displayedMessages.map((message, index) => {
       const senderId = message.senderId ?? "";
       const sender = membersById.get(senderId) ?? {
         id: message.senderId || message.author, username: message.author,
@@ -1804,7 +1861,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
 
       return <div key={message.id}>
         {startsDay && <div className="message-date">{messageDayLabel(message.createdAt)}</div>}
-        <ChatMessage
+        <MessageRowBoundary message={message}><ChatMessage
           quickReactions={lineaDesktop}
           message={message}
           sender={sender}
@@ -1814,7 +1871,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           roomKey={roomKey}
           reply={reply}
           replySender={memberProfilesMap[reply?.senderId ?? ""]}
-          continuation={groupAdjacentMessages && isMessageContinuation(filteredMessages[index - 1], message)}
+          continuation={groupAdjacentMessages && isMessageContinuation(displayedMessages[index - 1], message)}
           mentions={mentions}
           mentionTargets={senderContext.targets}
           highlighted={mentionsRecipient(mentions, selfId, myRoleIds, userStatus !== "invisible") || (message.senderId !== selfId && reply?.senderId === selfId)}
@@ -1836,10 +1893,10 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           onPin={async () => { await toggleMessagePin(message.id); await refreshExtras(conversationId); }}
           onProfile={anchor => messageActions.current.openUserProfile(sender, anchor)}
           onToast={setToast}
-        />
+        /></MessageRowBoundary>
       </div>;
     });
-  }, [timelineRoom, filteredMessages, session.user.id, roleContext, members, extras.reactions, messageLookup, lineaDesktop, roomKey, memberProfilesMap, groupAdjacentMessages, userStatus, pinnedMessageIds, canWrite, canReact, canPin, canManageMessages, refreshExtras]);
+  }, [timelineRoom, displayedMessages, session.user.id, roleContext, members, extras.reactions, messageLookup, lineaDesktop, roomKey, memberProfilesMap, groupAdjacentMessages, userStatus, pinnedMessageIds, canWrite, canReact, canPin, canManageMessages, refreshExtras]);
 
   return (
     <div className="app-shell" data-mobile-view={mobileBrowsing ? "browse" : "content"} data-members-open={membersOpen ? "true" : undefined} data-linea-call={lineaDesktop && stage.expanded ? "true" : undefined}>
@@ -2000,23 +2057,28 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           </div>
         ) : (
           <>
-            {(!lineaDesktop || !wideLayout || keyStatus !== "ready") && <button className={`trust-line key-${keyStatus}`} onClick={() => keyStatus === "ready" && setShowCipher((current) => !current)} disabled={keyStatus !== "ready"}>
+            {(!compactChatTools || !wideLayout || keyStatus !== "ready") && <button className={`trust-line key-${keyStatus}`} onClick={() => keyStatus === "ready" && setShowCipher((current) => !current)} disabled={keyStatus !== "ready"}>
               <span className="trust-signal"><LockKeyhole size={14} /><EncryptedLabel text={keyStatus === "ready" ? "E2EE ATTIVA" : keyStatus === "waiting" ? "CHIAVE RICHIESTA" : "PREPARAZIONE CHIAVE"} /></span>
               <span>{keyStatus === "ready" ? <>Impronta <code>{fingerprint}</code></> : keyStatus === "waiting" ? "Un membro deve aprire questa conversazione per autorizzare il dispositivo." : "Cifratura del dispositivo in corso…"}</span>
               {keyStatus === "ready" ? <span className="trust-action">{showCipher ? "Nascondi" : "Verifica"}</span> : null}
             </button>}
             {showSearch && <MessageSearch key={activeConversation.id} name={activeConversation.name} query={search} onChange={setSearch} onClose={closeMessageSearch} onSearch={()=>void searchHistory()} onStop={()=>{searchGenerationRef.current++;setSearchingHistory(false);setHistoryNotice(`${historyResults?.length??0} risultati · ricerca interrotta`);}} searching={searchingHistory} ready={keyStatus==="ready"} resultCount={filteredMessages.length} notice={historyNotice}/>}
-            {!lineaDesktop && <div className="chat-tools"><button aria-pressed={showPins} onClick={togglePinnedMessages}>Messaggi fissati ({extras.pins.length})</button></div>}
-            {showCipher ? <section className="cipher-inspector"><div>{lineaDesktop && wideLayout && fingerprint && <p className="linea-fingerprint">Impronta della chiave <code>{fingerprint}</code></p>}<span className="eyebrow">ultimo pacchetto salvato</span><code>{latestCipher ? `${latestCipher.iv}.${latestCipher.ciphertext}` : "Nessun messaggio inviato."}</code></div><button onClick={() => setShowCipher(false)} aria-label="Chiudi"><X size={16} /></button></section> : null}
+            {!compactChatTools && <div className="chat-tools"><button aria-pressed={showPins} onClick={togglePinnedMessages}>Messaggi fissati ({extras.pins.length})</button></div>}
+            {showCipher ? <section className="cipher-inspector"><div>{compactChatTools && wideLayout && fingerprint && <p className="linea-fingerprint">Impronta della chiave <code>{fingerprint}</code></p>}<span className="eyebrow">ultimo pacchetto salvato</span><code>{latestCipher ? `${latestCipher.iv}.${latestCipher.ciphertext}` : "Nessun messaggio inviato."}</code></div><button onClick={() => setShowCipher(false)} aria-label="Chiudi"><X size={16} /></button></section> : null}
             <div className="chat-content chat-content-text">
-              <div className="messages" ref={messagesRef} onScroll={event => {const element=event.currentTarget; setAwayFromBottom(element.scrollHeight-element.scrollTop-element.clientHeight > 100);}}>
+              <div className="messages" ref={messagesRef} onScroll={event => {
+                const element = event.currentTarget;
+                const away = element.scrollHeight - element.scrollTop - element.clientHeight > 100;
+                if (away && browsingHistory) pagination.freeze();
+                setAwayFromBottom(away);
+              }}>
                 <section className="channel-intro"><div className="intro-icon"><Hash size={28} /></div><span className="eyebrow">il vostro spazio</span><h1>{activeConversation.name}</h1><p>Un posto per ritrovarvi. I messaggi sono protetti dalla cifratura end-to-end.</p></section>
                 {filteredMessages.length === 0 ? <div className="conversation-empty">{search ? "Nessun messaggio corrisponde alla ricerca." : keyStatus === "waiting" ? "Chiave richiesta. Chiedi a un membro di aprire questa conversazione." : "Nessun messaggio. Scrivi il primo."}</div> : null}
-                {hasOlder && <button className="history-load" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "Caricamento…" : "Carica messaggi precedenti"}</button>}
+                {(hasOlder || (browsingHistory && pagination.hasMore)) && <button className="history-load" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "Caricamento…" : browsingHistory && pagination.hasMore ? "Mostra messaggi precedenti" : "Carica messaggi precedenti"}</button>}
                 {messageRows}
                 <div ref={messageEnd} />
               </div>
-              {awayFromBottom && <button className="jump-latest" onClick={() => {setAwayFromBottom(false); messageEnd.current?.scrollIntoView({behavior:"instant"});}}>Vai agli ultimi messaggi</button>}
+              {awayFromBottom && <button className="jump-latest" onClick={() => { if (browsingHistory) pagination.reset(); setAwayFromBottom(false); messageEnd.current?.scrollIntoView({ behavior: "instant" }); }}>Vai agli ultimi messaggi</button>}
               <div className="typing-indicator" role="status">{Object.keys(typingUsers).filter(id => typingUsers[id] > Date.now()).map(id => members.find(member => member.id === id)?.display_name).filter(Boolean).join(", ")}{Object.values(typingUsers).some(until => until > Date.now()) ? " sta scrivendo…" : ""}</div>
               {replyingTo && <div className="composer-reply"><span>Risposta a <strong>{replyingTo.author}</strong>: {replyingTo.body || "Allegato"}</span><button onClick={() => setReplyingTo(null)} aria-label="Annulla risposta"><X size={14}/></button></div>}
               {pendingPreview && pendingFile ? (

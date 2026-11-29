@@ -1,5 +1,6 @@
 /* Chat controls share theme tokens across every appearance. */
 .chat-message {position:relative; border-radius: var(--radius-control); padding:12px 14px; min-height:66px;}
+.message-row-error { margin: 4px 20px; padding: 8px 12px; color: var(--muted); border-inline-start: 2px solid var(--line); font-size: 13px; }
 .chat-message:hover,.chat-message:focus-within {background:var(--hover,rgba(127,127,127,.06));}
 /* The floating actions extend above the row; only inactive rows may clip paint. */
 .chat-message:hover,.chat-message:focus-within,.chat-message:has(.message-toolbar.is-open) {content-visibility:visible;contain:none;z-index:2;}

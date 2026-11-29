@@ -1,4 +1,5 @@
 @import './design-theme-tokens.css';
+@import './abissi-theme-tokens.css';
 
 /* Shared by the app and the desktop screen picker. */
 :root {

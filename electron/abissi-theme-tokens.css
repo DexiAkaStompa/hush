@@ -1,0 +1,27 @@
+/*
+ * Palette adapted from Cipherline Desktop's index.css.
+ * Copyright 2026 Cipherline LLC. SPDX-License-Identifier: Apache-2.0
+ * Modified for Hush on 2026-11-29: mapped palette to Hush theme tokens.
+ */
+:root[data-theme="abissi"], [data-theme-preview="abissi"] {
+  --ink: #06251f;
+  --obsidian: #0a1120;
+  --panel: #131a30;
+  --panel-raised: #243056;
+  --line: #2a3558;
+  --muted: #a7b3d4;
+  --frost: #f4f7ff;
+  --blue: #25e0c8;
+  --mint: #3bead6;
+  --coral: #ff6b5e;
+  --app-background: #0b0f1e;
+  --rail-background: #0b0f1e;
+  --sidebar-background: #131a30;
+  --chat-background: #0b0f1e;
+  --soft-surface: #1c2542;
+  --field-background: #1c2542;
+  --dot-color: #2a3558;
+  --radius-control: 9px;
+  --radius-surface: 15px;
+  --scrim: rgba(5, 8, 20, .72);
+}

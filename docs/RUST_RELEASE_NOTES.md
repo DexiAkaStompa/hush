@@ -7,6 +7,16 @@ ricevere i loro pacchetti esistenti.
 Rust è il download principale di [hush.contact](https://hush.contact/) su
 Windows x64. Per una nuova installazione puoi scaricare direttamente Hush Rust.
 
+## Novità della 0.5.72
+
+Le chat mostrano subito gli ultimi 40 messaggi. I precedenti si aprono a
+blocchi e il punto di lettura resta ancorato. Puoi selezionare il tema
+**Abissi** in **Impostazioni → Aspetto**.
+
+La paginazione, la gestione degli errori delle singole righe e parte della
+palette derivano da [Cipherline Desktop](https://github.com/Cipherline-chat/cipherline-desktop)
+e sono distribuite con licenza Apache 2.0.
+
 ## Novità della 0.5.71
 
 La scrittura resta più fluida nelle chat lunghe, perché ogni tasto aggiorna il

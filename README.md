@@ -5,6 +5,9 @@
 A private space for small groups: servers, channels, DMs, calls, and screen
 sharing, with encryption made visible and verifiable in the interface.
 
+The Abissi theme, chat row error isolation, and message pagination adapt parts of Cipherline
+Desktop by Cipherline LLC under Apache 2.0. See the [source and attribution](public/licenses/cipherline/ATTRIBUTION.md).
+
 ## Local development
 
 ```bash

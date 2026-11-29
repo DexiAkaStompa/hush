@@ -72,7 +72,7 @@
   }
   [data-theme="linea"] .linea-message-search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   [data-theme="linea"] .linea-message-search svg { flex: none; }
-  [data-theme="linea"] .linea-trust-button {
+  :is([data-theme="linea"], [data-theme="abissi"]) .linea-trust-button {
     display: grid;
     place-items: center;
     width: 29px;
@@ -84,9 +84,9 @@
     color: var(--mint);
     cursor: pointer;
   }
-  [data-theme="linea"] .linea-trust-button:is(:hover, [aria-expanded="true"]) { background: var(--soft-surface); }
+  :is([data-theme="linea"], [data-theme="abissi"]) .linea-trust-button:is(:hover, [aria-expanded="true"]) { background: var(--soft-surface); }
   [data-theme="linea"] .app-shell .cipher-inspector { margin: 7px 8px 0; }
-  [data-theme="linea"] .linea-fingerprint { margin: 0; font-size: 12px; }
+  :is([data-theme="linea"], [data-theme="abissi"]) .linea-fingerprint { margin: 0; font-size: 12px; }
   [data-theme="linea"] .composer[data-read-only="true"] :is(.composer-attach-btn, .composer-emoji-wrap, .send-button) { display: none; }
   [data-theme="linea"] .linea-member-section + .linea-member-section { margin-top: 16px; }
   [data-theme="linea"] .linea-member-section h3 { margin: 0 5px 4px; color: var(--muted); font-size: 11px; font-weight: 650; }

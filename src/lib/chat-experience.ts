@@ -1,5 +1,11 @@
 import type { DecryptedMessage } from "./workspace";
 export type ReadState = Record<string, { unread: number; lastReadAt: string }>;
+export type MessageOrderKey = Pick<DecryptedMessage, "createdAt" | "id">;
+
+export function compareMessageOrder(a: MessageOrderKey, b: MessageOrderKey) {
+  return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+}
+
 export function matchesMessage(message: Pick<DecryptedMessage, "body" | "author" | "attachment" | "createdAt">, query: string) {
   const filters = [...query.matchAll(/(from|before|after|has):("[^"]+"|\S+)/g)];
   const text = query.replace(/(from|before|after|has):("[^"]+"|\S+)/g, "").trim().toLocaleLowerCase();
@@ -16,5 +22,5 @@ export function matchesMessage(message: Pick<DecryptedMessage, "body" | "author"
 export function mergeMessages(current: DecryptedMessage[], incoming: DecryptedMessage[]) {
   const entries = new Map(current.map(message => [message.id, message]));
   incoming.forEach(message => entries.set(message.id, message));
-  return [...entries.values()].sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+  return [...entries.values()].sort(compareMessageOrder);
 }
