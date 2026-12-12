@@ -741,6 +741,10 @@ kbd { border-color: rgba(255,255,255,.12); border-radius: var(--radius-control);
 }
 
 /* Native frameless shell: the glass surface is the actual Hush window. */
+/* Electron needs drag/no-drag regions. In WebView2 even no-drag controls
+   add native hit-test regions on every resize. Tauri uses startDragging().
+   Use initial because Chromium treats an explicit none as no-drag. */
+:root[data-runtime="tauri"] * { -webkit-app-region: initial !important; }
 html, body, #root { width: 100%; height: 100%; background: transparent; }
 body::before, body::after { display: none; }
 .app-shell {

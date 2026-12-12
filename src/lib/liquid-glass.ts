@@ -108,7 +108,12 @@ export function installLiquidGlass() {
     }
   };
   const schedule = () => { if (!disposed && timer === undefined) timer = setTimeout(scan, 100); };
-  const resize = new ResizeObserver(schedule);
+  // Wait for the final size before regenerating displacement maps.
+  const resize = new ResizeObserver(() => {
+    clearTimeout(timer);
+    timer = undefined;
+    schedule();
+  });
   const mutations = new MutationObserver(records => {
     const newSurface = records.some(record => [...record.addedNodes].some(node => node instanceof Element && (node.matches(SURFACES) || node.querySelector(SURFACES))));
     if (newSurface || [...lenses.keys()].some(element => !element.isConnected)) schedule();

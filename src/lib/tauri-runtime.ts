@@ -46,6 +46,7 @@ async function initialize(): Promise<Unlisten | null> {
     import("@tauri-apps/api/window"), import("@tauri-apps/api/event"),
   ]);
   const currentWindow = getCurrentWindow();
+  const root = document.documentElement;
   const unlisteners: Unlisten[] = [];
   const maximizeListeners = new Set<(maximized: boolean) => void>();
   const notificationListeners = new Set<() => void>();
@@ -68,18 +69,27 @@ async function initialize(): Promise<Unlisten | null> {
     sessionStorage.setItem("hush:pending-link", url.replace(/\/$/, ""));
     document.dispatchEvent(new Event("hush:link"));
   };
-  const updateMaximized = () => {
+  // WebView2 already delivers viewport changes. Avoid a second stream of IPC
+  // events during a drag and only query the final native maximize state.
+  const onResize = () => {
     const revision = ++resizeRevision;
-    void currentWindow.isMaximized().then(maximized => {
-      if (!active || revision !== resizeRevision || lastMaximized === maximized) return;
-      lastMaximized = maximized;
-      for (const callback of maximizeListeners) callback(maximized);
-    }).catch(() => { /* A closing window has no state left to publish. */ });
+    if (resizeTimer === undefined) root.dataset.windowResizing = "true";
+    else clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = undefined;
+      delete root.dataset.windowResizing;
+      if (!active || !maximizeListeners.size) return;
+      void currentWindow.isMaximized().then(maximized => {
+        if (!active || revision !== resizeRevision || lastMaximized === maximized) return;
+        lastMaximized = maximized;
+        for (const callback of maximizeListeners) callback(maximized);
+      }).catch(() => { /* A closing window has no state left to publish. */ });
+    }, 100);
   };
   const onMouseDown = (event: MouseEvent) => {
     if (event.defaultPrevented || event.button !== 0 || !isWindowDragTarget(event.target)) return;
     event.preventDefault();
-    // Tauri does not interpret Electron's CSS app-region property.
+    // Keep dragging native without maintaining a WebView2 region for each control.
     fire(event.detail === 2 ? currentWindow.toggleMaximize() : currentWindow.startDragging());
   };
   const saveBlob = async (anchor: HTMLAnchorElement) => {
@@ -134,6 +144,8 @@ async function initialize(): Promise<Unlisten | null> {
     if (!active) return;
     active = false;
     if (resizeTimer !== undefined) clearTimeout(resizeTimer);
+    delete root.dataset.windowResizing;
+    delete root.dataset.runtime;
     for (const controller of downloads) controller.abort();
     for (const unlisten of unlisteners.splice(0)) unlisten();
     maximizeListeners.clear();
@@ -142,6 +154,7 @@ async function initialize(): Promise<Unlisten | null> {
     migrationListeners.clear();
     document.removeEventListener("mousedown", onMouseDown);
     document.removeEventListener("click", onClick);
+    window.removeEventListener("resize", onResize);
     window.removeEventListener("beforeunload", dispose);
     if (window.hushWindow === bridge) delete window.hushWindow;
     initialization = undefined;
@@ -183,10 +196,6 @@ async function initialize(): Promise<Unlisten | null> {
       getGDriveSetupCode: async () => { throw new Error("Il collegamento Google Drive è gestito dall’archiviazione condivisa."); },
       importGDriveSetupCode: async () => { throw new Error("L’importazione di credenziali è disattivata. Usa l’archiviazione condivisa di Hush."); },
     };
-    unlisteners.push(await currentWindow.onResized(() => {
-      if (resizeTimer !== undefined) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(updateMaximized, 32);
-    }));
     unlisteners.push(await listen("native_notification_clicked", () => {
       if (active) for (const callback of notificationListeners) callback();
     }));
@@ -202,9 +211,11 @@ async function initialize(): Promise<Unlisten | null> {
     }));
     // Subscribe first so a second-instance link cannot be lost during startup.
     const pendingLink = await invoke<string | null>("native_pending_link");
+    root.dataset.runtime = "tauri";
     window.hushWindow = bridge;
     document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("click", onClick);
+    window.addEventListener("resize", onResize);
     window.addEventListener("beforeunload", dispose, { once: true });
     if (!receivedLiveLink) receiveLink(pendingLink);
     return dispose;

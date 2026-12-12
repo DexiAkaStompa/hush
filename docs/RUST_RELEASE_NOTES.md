@@ -7,6 +7,12 @@ ricevere i loro pacchetti esistenti.
 Rust è il download principale di [hush.contact](https://hush.contact/) su
 Windows x64. Per una nuova installazione puoi scaricare direttamente Hush Rust.
 
+## Novità della 0.5.74
+
+Su Windows la finestra risponde più rapidamente quando la sposti o ne trascini
+i bordi. Con Liquid Glass, Hush sospende la rifrazione durante il
+ridimensionamento e la ripristina appena la finestra raggiunge la nuova misura.
+
 ## Novità della 0.5.73
 
 - Liquid Glass ha una nuova palette blu notte e un’icona coordinata su desktop e Android.

@@ -3,10 +3,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const native = vi.hoisted(() => ({
   isTauri: vi.fn(), invoke: vi.fn(), listen: vi.fn(), unlisteners: [] as Array<ReturnType<typeof vi.fn>>,
   callbacks: new Map<string, (event: { payload: unknown }) => void>(),
-  resize: undefined as (() => void) | undefined,
   window: {
     minimize: vi.fn(), toggleMaximize: vi.fn(), close: vi.fn(),
-    isMaximized: vi.fn(), startDragging: vi.fn(), onResized: vi.fn(),
+    isMaximized: vi.fn(), startDragging: vi.fn(),
   },
 }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: native.isTauri, invoke: native.invoke }));
@@ -51,15 +50,11 @@ beforeEach(() => {
   native.window.close.mockResolvedValue(undefined);
   native.window.startDragging.mockResolvedValue(undefined);
   native.window.isMaximized.mockResolvedValue(false);
-  native.window.onResized.mockImplementation(async (callback: () => void) => {
-    native.resize = callback;
-    const unlisten = vi.fn(); native.unlisteners.push(unlisten); return unlisten;
-  });
   native.listen.mockImplementation(async (name: string, callback: (event: { payload: unknown }) => void) => {
     native.callbacks.set(name, callback);
     const unlisten = vi.fn(); native.unlisteners.push(unlisten); return unlisten;
   });
-  documentTarget = new EventTarget();
+  documentTarget = Object.assign(new EventTarget(), { documentElement: { dataset: {} } });
   storage = new Map();
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("document", documentTarget);
@@ -172,23 +167,39 @@ test("a live deep link received during setup wins over an older launch link", as
   expect(storage.get("hush:pending-link")).toBe(liveLink);
 });
 
-test("resizing coalesces native queries and all subscriptions are released on shutdown", async () => {
+test("continuous resizing makes one native query after settling, and none after shutdown", async () => {
   vi.useFakeTimers();
   dispose = await initTauriRuntime();
+  const root = document.documentElement;
+  expect(root.dataset.runtime).toBe("tauri");
   const callback = vi.fn();
   const unsubscribe = window.hushWindow!.onMaximizedChange(callback);
   native.window.isMaximized.mockResolvedValue(true);
-  for (let i = 0; i < 8; i++) native.resize!();
-  await vi.advanceTimersByTimeAsync(32);
+  for (let i = 0; i < 20; i++) {
+    window.dispatchEvent(new Event("resize"));
+    await vi.advanceTimersByTimeAsync(40);
+  }
+  expect(native.window.isMaximized).not.toHaveBeenCalled();
+  expect(root.dataset.windowResizing).toBe("true");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(root.dataset.windowResizing).toBeUndefined();
   expect(native.window.isMaximized).toHaveBeenCalledTimes(1);
   expect(callback).toHaveBeenCalledExactlyOnceWith(true);
   unsubscribe();
   native.window.isMaximized.mockResolvedValue(false);
-  native.resize!(); await vi.advanceTimersByTimeAsync(32);
+  window.dispatchEvent(new Event("resize")); await vi.advanceTimersByTimeAsync(100);
   expect(callback).toHaveBeenCalledTimes(1);
+  expect(native.window.isMaximized).toHaveBeenCalledTimes(1);
+  window.hushWindow!.onMaximizedChange(callback);
+  window.dispatchEvent(new Event("resize"));
   dispose!();
+  window.dispatchEvent(new Event("resize"));
+  expect(root.dataset.windowResizing).toBeUndefined();
+  expect(root.dataset.runtime).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(150);
+  expect(native.window.isMaximized).toHaveBeenCalledTimes(1);
   expect(window.hushWindow).toBeUndefined();
-  expect(native.unlisteners).toHaveLength(5);
+  expect(native.unlisteners).toHaveLength(4);
   for (const unlisten of native.unlisteners) expect(unlisten).toHaveBeenCalledTimes(1);
   dispatchMouse("mousedown", new TestElement("header", "chat-header"));
   expect(native.window.startDragging).not.toHaveBeenCalled();
@@ -237,9 +248,9 @@ test("a large blob is sent in bounded binary blocks and a canceled save never wr
 });
 
 test("failed setup releases partially registered native listeners without publishing a broken bridge", async () => {
-  native.listen.mockRejectedValueOnce(new Error("Native listener unavailable"));
+  const unlisten = vi.fn();
+  native.listen.mockResolvedValueOnce(unlisten).mockRejectedValueOnce(new Error("Native listener unavailable"));
   await expect(initTauriRuntime()).rejects.toThrow("Native listener unavailable");
   expect(window.hushWindow).toBeUndefined();
-  expect(native.unlisteners).toHaveLength(1);
-  expect(native.unlisteners[0]).toHaveBeenCalledTimes(1);
+  expect(unlisten).toHaveBeenCalledTimes(1);
 });

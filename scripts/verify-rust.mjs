@@ -234,6 +234,12 @@ try {
   assert.equal(initial.secure, true, "Crypto and media require a secure app origin.");
   assert.equal(initial.version, version, "Rust and client versions differ.");
   assert.equal(initial.controls, 3, "The original window controls are missing.");
+  // Both drag and no-drag rectangles slow down native WebView2 resizes.
+  const dragRegions = await devtools.evaluate(`Array.from(document.querySelectorAll('body *'))
+    .filter(node => ['drag', 'no-drag'].includes(getComputedStyle(node).getPropertyValue('-webkit-app-region')))
+    .map(node => node.tagName)`);
+  assert.deepEqual(dragRegions, [], "Electron drag regions must stay disabled in the Rust window.");
+  report.checks.noWebViewDragRegions = true;
   report.origin = initial.origin;
   report.checks.signInAndBridge = true;
   for (const maximized of [!initial.maximized, initial.maximized]) {

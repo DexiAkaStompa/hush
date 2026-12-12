@@ -2,6 +2,8 @@
 :root[data-theme="liquid-glass"] {
   background: var(--ink);
   &[data-native-glass="true"] { background: transparent; }
+  /* Do not stretch and re-rasterize SVG refraction at every intermediate size. */
+  &[data-window-resizing] [data-liquid-lens] { backdrop-filter: none !important; }
   & ::placeholder { color: #9da8c5; opacity: 1; }
   & .sound-wave { position: absolute; display: block; }
 
