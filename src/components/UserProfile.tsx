@@ -1,3 +1,4 @@
+import { avatarStyle } from "../lib/avatar-style";
 import {
   useEffect,
   useId,
@@ -232,7 +233,7 @@ export function UserProfile({
         <div className="hush-profile-avatar-row">
           <button
             className="hush-profile-avatar"
-            style={{ backgroundColor: profile.avatar_color }}
+            style={avatarStyle(profile.avatar_color)}
             onClick={() => setExpanded(true)}
             aria-label={
               expanded

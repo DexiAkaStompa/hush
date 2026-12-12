@@ -1,3 +1,4 @@
+import { avatarStyle } from "../lib/avatar-style";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   Check,
@@ -282,7 +283,7 @@ export function FriendsPanel({
         >
           <span
             className="friend-avatar"
-            style={{ backgroundColor: row.user.avatar_color }}
+            style={avatarStyle(row.user.avatar_color)}
           >
             {initialsFor(row.user.display_name)}
             <ProfileImage path={row.user.avatar_path} alt="" />

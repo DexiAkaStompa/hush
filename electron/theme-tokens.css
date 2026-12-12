@@ -75,22 +75,24 @@
 }
 :root[data-native-glass="true"][data-theme="frosted-glass"] { --app-background: rgba(22, 23, 25, .48); }
 
-/* Clear optical material. Frosted keeps its original calibration above. */
+/* Liquid Glass, shared with the desktop source picker. */
 :root[data-theme="liquid-glass"], [data-theme-preview="liquid-glass"] {
-  --ink: #141719; --obsidian: #1b1e21; --panel: #262b30; --panel-raised: #373e44;
-  --frost: #f5f6f7; --muted: #b5bbc1; --line: rgba(255,255,255,.14);
-  --blue: #dde3e8; --mint: #b9d2c4; --coral: #e0d4cf;
-  --app-background: radial-gradient(ellipse at 12% 0%,rgba(147,157,166,.22),transparent 52%),radial-gradient(ellipse at 100% 100%,rgba(136,148,157,.12),transparent 48%),#141719;
-  --rail-background: rgba(15,18,21,.32); --sidebar-background: rgba(35,40,45,.2);
-  --chat-background: rgba(12,15,18,.24); --field-background: rgba(255,255,255,.035);
-  --soft-surface: rgba(255,255,255,.065);
-  --overlay-background: rgba(28,33,38,.78);
-  --overlay-sheen: linear-gradient(150deg,rgba(255,255,255,.105),rgba(255,255,255,.015) 42%,rgba(255,255,255,.035));
-  --overlay-border: rgba(255,255,255,.23);
-  --overlay-shadow: inset 0 1px 0 rgba(255,255,255,.23),inset 0 -1px 0 rgba(255,255,255,.045),0 18px 50px rgba(0,0,0,.28);
-  --overlay-filter: blur(12px) saturate(1.18); --scrim: rgba(4,7,10,.32);
+  --ink: #0c0f19; --obsidian: #111524; --panel: #1b2032; --panel-raised: #2a3249;
+  --frost: #f3f5ff; --muted: #a7b0c9; --line: rgba(179,194,246,.13);
+  --blue: #acbaff; --mint: #78e1d0; --coral: #ff9aab;
+  --radius-control: 10px; --radius-surface: 16px;
+  --app-background: radial-gradient(ellipse at 4% 2%, #33355e, transparent 46%),
+    radial-gradient(ellipse at 100% 100%, #153444, transparent 47%), #101321;
+  --rail-background: rgba(9,12,23,.82); --sidebar-background: rgba(19,23,39,.74);
+  --chat-background: rgba(16,19,32,.88); --field-background: rgba(9,12,24,.46);
+  --soft-surface: rgba(172,186,255,.09);
+  --overlay-background: rgba(26,31,49,.97);
+  --overlay-sheen: linear-gradient(145deg, rgba(152,165,251,.06), transparent 44%);
+  --overlay-border: rgba(189,201,255,.18);
+  --overlay-shadow: inset 0 1px rgba(255,255,255,.045), 0 18px 56px rgba(2,5,16,.44);
+  --overlay-filter: blur(14px); --scrim: rgba(4,6,16,.62);
 }
-:root[data-native-glass="true"][data-theme="liquid-glass"] { --app-background: rgba(14,17,20,.10); }
+:root[data-native-glass="true"][data-theme="liquid-glass"] { --app-background: rgba(12,15,28,.48); }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root[data-theme] { --overlay-background: var(--panel); }

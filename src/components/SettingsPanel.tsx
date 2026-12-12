@@ -1,3 +1,4 @@
+import { avatarStyle } from "../lib/avatar-style";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Capacitor } from '@capacitor/core';
 import {
@@ -44,22 +45,37 @@ const tabs = [
   { id: "updates", label: "Aggiornamenti", icon: Download },
 ] as const;
 
-function ImagePicker({ label, onChange, disabled }: { label: string; onChange: (file: File | null, preview?: string) => void; disabled: boolean }) {
+function ImagePicker({ label, hasImage, onChange, disabled }: {
+  label: string;
+  hasImage: boolean;
+  onChange: (file: File | null, preview?: string) => void;
+  disabled: boolean;
+}) {
   const [error, setError] = useState("");
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
+  const selectImage = (file?: File) => {
+    if (!file) return;
+    const attempt = ++generation.current;
+    void previewProfileImage(file).then((url) => {
+      if (attempt !== generation.current) { URL.revokeObjectURL(url); return; }
+      setError("");
+      onChange(file, url);
+    }).catch((reason) => { if (attempt === generation.current) setError(readableError(reason)); });
+  };
   return <div className="image-picker">
-    <label>{label}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" disabled={disabled} onChange={(event) => {
-      const file = event.target.files?.[0];
-      event.target.value = "";
-      if (!file) return;
-      const attempt = ++generation.current;
-      void previewProfileImage(file).then((url) => {
-        if (attempt !== generation.current) { URL.revokeObjectURL(url); return; }
-        setError(""); onChange(file, url);
-      }).catch((reason) => { if (attempt === generation.current) setError(readableError(reason)); });
-    }} /></label>
-    <button type="button" className="settings-secondary" disabled={disabled} onClick={() => { generation.current++; setError(""); onChange(null); }}>Rimuovi</button>
+    <label>{label}
+      <span className="image-upload">
+        <Upload size={16} />{hasImage ? "Cambia immagine" : "Carica immagine"}
+        <input type="file" aria-label={`Carica ${label.toLowerCase()}`} accept="image/png,image/jpeg,image/gif,image/webp"
+          disabled={disabled} onChange={(event) => {
+            selectImage(event.target.files?.[0]);
+            event.target.value = "";
+          }} />
+      </span>
+    </label>
+    {hasImage && <button type="button" className="settings-secondary" aria-label={`Rimuovi ${label.toLowerCase()}`}
+      disabled={disabled} onClick={() => { generation.current++; setError(""); onChange(null); }}>Rimuovi</button>}
     {error ? <p className="auth-error" role="alert">{error}</p> : null}
   </div>;
 }
@@ -565,15 +581,14 @@ export function SettingsPanel({ profile, theme, onThemeChange, onSaved, onClose,
   return <Modal title="Impostazioni" className="settings-modal" onClose={() => { if (!busy) onClose(); }}>
     <div className="settings-layout"><nav className="settings-nav" aria-label="Sezioni impostazioni">
       {tabs.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={17} />{label}</button>)}
-      <small>Il tuo spazio. A modo tuo.</small>
     </nav><div className="settings-content">
       {tab === "profile" ? <form className="modal-form settings-form" onSubmit={(event) => { void save(event); }}>
         <div className="profile-preview"><div className="profile-banner" style={{ backgroundColor: color }}><ProfileImage path={banner === null ? null : profile.banner_path} preview={bannerPreview} alt="Banner profilo" /></div>
-          <div className="profile-preview-copy"><span className="avatar profile-avatar" style={{ backgroundColor: color }}>{initialsFor(name)}<ProfileImage path={avatar === null ? null : profile.avatar_path} preview={avatarPreview} alt="" /></span><strong>{name || "Il tuo nome"}</strong><small>@{profile.username}</small><p>{bio || "Un piccolo spazio per raccontarti."}</p></div>
+          <div className="profile-preview-copy"><span className="avatar profile-avatar" style={avatarStyle(color)}>{initialsFor(name)}<ProfileImage path={avatar === null ? null : profile.avatar_path} preview={avatarPreview} alt="" /></span><strong>{name || "Il tuo nome"}</strong><small>@{profile.username}</small><p>{bio || "Un piccolo spazio per raccontarti."}</p></div>
         </div>
-        <p className="settings-hint">PNG, JPG, GIF e WebP, anche animati. Massimo 8 MB e 4096 × 4096 pixel. Visibili agli utenti Hush autenticati.</p>
-        <ImagePicker label="Immagine profilo" disabled={busy} onChange={(file, url) => { setAvatar(file); setAvatarPreview(url); setMessage(""); }} />
-        <ImagePicker label="Banner" disabled={busy} onChange={(file, url) => { setBanner(file); setBannerPreview(url); setMessage(""); }} />
+        <p className="settings-hint">PNG, JPG, GIF o WebP fino a 8 MB e 4096 × 4096 px. Le immagini sono visibili agli utenti di Hush.</p>
+        <ImagePicker label="Immagine profilo" hasImage={!!(avatarPreview || (avatar !== null && profile.avatar_path))} disabled={busy} onChange={(file, url) => { setAvatar(file); setAvatarPreview(url); setMessage(""); }} />
+        <ImagePicker label="Banner" hasImage={!!(bannerPreview || (banner !== null && profile.banner_path))} disabled={busy} onChange={(file, url) => { setBanner(file); setBannerPreview(url); setMessage(""); }} />
         <label>Nome visualizzato<input required maxLength={64} value={name} disabled={busy} onChange={(event) => { setName(event.target.value); setMessage(""); }} /></label>
         <label>Colore profilo<input type="color" value={color} disabled={busy} onChange={(event) => { setColor(event.target.value); setMessage(""); }} /></label>
         <label>Su di me · {bio.length}/190<textarea maxLength={190} rows={3} value={bio} disabled={busy} onChange={(event) => { setBio(event.target.value); setMessage(""); }} /></label>
@@ -589,7 +604,7 @@ export function SettingsPanel({ profile, theme, onThemeChange, onSaved, onClose,
               <span className="theme-preview-rail"><i /><i /><i /></span>
               <span className="theme-preview-sidebar"><i /><i /><i /></span>
               <span className="theme-preview-chat"><span /><i /><i /><span /></span>
-              {(option.id === "linea" || option.id === "abissi") && <span className="theme-preview-people"><i /><i /><i /></span>}
+              {(option.id === "linea" || option.id === "abissi" || option.id === "liquid-glass") && <span className="theme-preview-people"><i /><i /><i /></span>}
             </span>
             <span className="theme-option-copy"><strong>{option.name}</strong><small>{option.description}</small></span>
             <span className="theme-selected-mark" aria-hidden="true">{theme === option.id ? <Check size={14} strokeWidth={2.5} /> : null}</span>

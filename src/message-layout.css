@@ -189,3 +189,13 @@
     opacity: 0.6;
   }
 }
+
+.message-unavailable {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.message-unavailable svg { flex: none; }

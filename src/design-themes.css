@@ -144,7 +144,7 @@
 :root[data-design] .auth-form-wrap .eyebrow { display: none; }
 :root[data-design] .auth-input { color: var(--muted); }
 :root[data-design] .auth-input input { color: var(--frost); }
-:root[data-design] .auth-mode button[aria-selected="true"] { background: var(--panel-raised); color: var(--blue); box-shadow: none; }
+:root[data-design] .auth-mode button[aria-pressed="true"] { background: var(--panel-raised); color: var(--blue); box-shadow: none; }
 :root[data-design] .auth-submit:disabled { color: var(--muted); background: var(--soft-surface); }
 
 :root[data-theme="basalto"] { --design-heading: 17px; }

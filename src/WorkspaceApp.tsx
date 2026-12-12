@@ -1,3 +1,4 @@
+import { avatarStyle } from "./lib/avatar-style";
 import { useMobileLayout } from "./lib/use-mobile-layout";
 import { mapConcurrent } from "./lib/async-pool";
 import { UserProfile } from "./components/UserProfile";
@@ -34,6 +35,7 @@ import {
   PhoneOff,
   Pin,
   PanelTopOpen,
+  Paperclip,
   Plus,
   Search,
   Send,
@@ -51,6 +53,7 @@ import {
 import { CommunityIdentityEditor } from "./components/CommunityIdentityEditor";
 import {identityColor,safeCommunityImage,saveCommunityIdentity,type CommunityIdentity} from "./lib/community-identity";
 import { BrandMark } from "./components/BrandMark";
+import { SoundWave } from "./components/SoundWave";
 import { DotPattern } from "./components/DotPattern";
 import { EncryptedLabel } from "./components/EncryptedLabel";
 import { MediaStage } from "./components/MediaStage";
@@ -161,7 +164,7 @@ function Avatar({ profile, size = "normal" }: { profile: Pick<Profile, "display_
   return (
     <span
       className={`avatar ${size === "small" ? "avatar-small" : ""}`}
-      style={{ backgroundColor: profile.avatar_color }}
+      style={avatarStyle(profile.avatar_color)}
     >
       {initialsFor(profile.display_name)}<ProfileImage path={profile.avatar_path} alt="" />
     </span>
@@ -255,8 +258,10 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   const [showCipher, setShowCipher] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showThemeMembers, setShowThemeMembers] = useState(false);
-  const [lineaMembers, setLineaMembers] = useState({ docked: true, overlay: false });
+  const [membersPanel, setMembersPanel] = useState({ docked: true, overlay: false });
   const memberToggleRef = useRef<HTMLButtonElement>(null);
+  const actionsTrigger = useRef<HTMLButtonElement>(null);
+  const memberCloseRef = useRef<HTMLButtonElement>(null);
   const [wideLayout, setWideLayout] = useState(() => window.matchMedia("(min-width: 1100px)").matches);
   const [desktopLayout, setDesktopLayout] = useState(() => window.matchMedia("(min-width: 821px)").matches);
   useEffect(() => {
@@ -268,12 +273,16 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     return () => { wide.removeEventListener("change", update); desktop.removeEventListener("change", update); };
   }, []);
   const lineaDesktop = theme === "linea" && desktopLayout;
-  const compactChatTools = lineaDesktop || (theme === "abissi" && wideLayout);
+  const glass = theme === "liquid-glass";
+  const glassDesktop = glass && desktopLayout;
+  const compactChatTools = glassDesktop || lineaDesktop || (theme === "abissi" && wideLayout);
   const isMobile = useMobileLayout();
+  const useActionSheet = glass || isMobile;
+  const dockableMembers = theme === "linea" || glass;
   const [mobileBrowsing, setMobileBrowsing] = useState(true);
-  const [mobileActions, setMobileActions] = useState(false);
+  const [chatActionsOpen, setChatActionsOpen] = useState(false);
   const [dmQuery, setDmQuery] = useState("");
-  useEffect(() => { setMobileActions(false); }, [activeConversationId]);
+  useEffect(() => { setChatActionsOpen(false); }, [activeConversationId]);
 
   const [modal, setModal] = useState<ModalKind>(null);
   const [spaceMode, setSpaceMode] = useState<"create" | "join">("create");
@@ -442,6 +451,17 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     }
     return map;
   }, [members, profile]);
+
+  const visibleConversations = useMemo(() => {
+    const { pinned, favorites } = workspacePreferences;
+    const sorted = sortWorkspaceItems(directMessages, [...pinned, ...favorites.filter(id => !pinned.includes(id))]);
+    const query = dmQuery.trim().toLocaleLowerCase();
+    if (!query || (!isMobile && !glassDesktop && !lineaDesktop)) return sorted;
+    return sorted.filter(conversation => {
+      const person = dmDetails[conversation.id]?.recipient;
+      return `${conversation.name} ${person?.display_name ?? ""} ${person?.username ?? ""}`.toLocaleLowerCase().includes(query);
+    });
+  }, [directMessages, workspacePreferences, dmQuery, dmDetails, isMobile, glassDesktop, lineaDesktop]);
 
   const activeSpace = useMemo(() => spaces.find((space) => space.id === activeSpaceId) ?? null, [activeSpaceId, spaces]);
   const conversations = useMemo(() => [...channels, ...directMessages], [channels, directMessages]);
@@ -972,6 +992,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     setMembers([]);
     setRoomKey(null);
     setFingerprint("");
+    setShowCipher(false);
     setKeyStatus("loading");
 
     if (activeConversation.kind === "voice_channel") {
@@ -1036,7 +1057,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           try {
             const encrypted = {v: 1 as const, iv: row.nonce, ciphertext: row.ciphertext};
             const content = unpackMessageContent(await decryptText(encrypted, key, `hush:conversation:${activeConversation.id}:epoch:0`));
-            if (current) setMessages(prev => prev.map(message => message.id === row.id ? {...message, body: content.text, attachment: content.attachment, replyId: content.replyId, mentions:content.mentions, editedAt: row.updated_at, encrypted} : message));
+            if (current) setMessages(prev => prev.map(message => message.id === row.id ? {...message, body: content.text, decryptionFailed: false, attachment: content.attachment, replyId: content.replyId, mentions:content.mentions, editedAt: row.updated_at, encrypted} : message));
           } catch { /* Keep the last decryptable version. */ }
         },
         onMessage: async (row) => {
@@ -1477,14 +1498,14 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       else if (confirmAction) setConfirmAction(null);
       else if (identityTarget) setIdentityTarget(null);
       else if (viewedProfile) setViewedProfile(null);
-      else if (mobileActions) setMobileActions(false);
+      else if (chatActionsOpen) setChatActionsOpen(false);
       else if (manageSpace) setManageSpace(false);
       else if (modal) setModal(null);
       else if (showEmojiPicker) setShowEmojiPicker(false);
       else if (showSearch) closeMessageSearch();
-      else if (theme === "linea" && isMobile && !mobileBrowsing && lineaMembers.overlay) {
-        setLineaMembers(current => ({ ...current, overlay: false }));
-        memberToggleRef.current?.focus();
+      else if (dockableMembers && isMobile && !mobileBrowsing && membersPanel.overlay) {
+        setMembersPanel(current => ({ ...current, overlay: false }));
+        (memberToggleRef.current ?? actionsTrigger.current)?.focus();
       }
       else if (isMobile && stage.open && stage.expanded) setStage(current => ({...current,expanded:false}));
       else if (isMobile && !mobileBrowsing) setMobileBrowsing(true);
@@ -1495,7 +1516,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     };
     document.addEventListener('hush:back', back);
     return () => document.removeEventListener('hush:back', back);
-  }, [workspaceMenu, inviteGroup, confirmAction, identityTarget, viewedProfile, manageSpace, modal, showEmojiPicker, showSearch, sidebarOpen, activeConversationId, isMobile, mobileBrowsing, mobileActions, showStatusMenu, contextMenu, stage.open, stage.expanded, theme, lineaMembers.overlay]);
+  }, [workspaceMenu, inviteGroup, confirmAction, identityTarget, viewedProfile, manageSpace, modal, showEmojiPicker, showSearch, sidebarOpen, activeConversationId, isMobile, mobileBrowsing, chatActionsOpen, showStatusMenu, contextMenu, stage.open, stage.expanded, dockableMembers, membersPanel.overlay]);
   useEffect(() => { if (isMobile && stage.open && stage.expanded) setMobileBrowsing(false); }, [isMobile, stage.open, stage.expanded]);
   const selectSpace = (spaceId: string) => {
     setActiveSpaceId(spaceId);
@@ -1633,6 +1654,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
             onDragOver={e=>{if(dragChannelId)e.preventDefault();}}
             onDrop={e=>{e.preventDefault();void dropChannel(channel.id);}}
             hidden={(!!channel.category_id&&collapsedCategories.has(channel.category_id)) || (!!activeSpaceId && workspacePreferences.hiddenMuted.includes(activeSpaceId) && isChatMuted(channel.id))}
+            title={channel.name} aria-current={activeConversationId === channel.id ? "page" : undefined}
             className={`channel-row ${activeConversationId === channel.id ? "active" : ""}`}
             onClick={() => { recordNavigation(activeSpaceId, channel.id); setActiveConversationId(channel.id); setSidebarOpen(false); setStage((current) => current.open ? { ...current, expanded: false } : current); }}
             onContextMenu={(e) => {
@@ -1650,24 +1672,44 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       {!loading && textChannels.length === 0 ? <p className="sidebar-empty">Nessun canale di testo</p> : null}
     </div>
   ) : null;
-  const lineaMembersMode = wideLayout ? "docked" : "overlay";
-  const canToggleMembers = theme === "notturno" || (theme === "linea" && !!activeConversation);
+  const membersMode = wideLayout ? "docked" : "overlay";
+  const canToggleMembers = theme === "notturno" || (dockableMembers && !!activeConversation);
   const membersOpen = canToggleMembers && !(isMobile && mobileBrowsing)
-    && (theme === "linea" ? lineaMembers[lineaMembersMode] : showThemeMembers);
+    && (dockableMembers ? membersPanel[membersMode] : showThemeMembers);
+  const peopleOverlay = glass && membersOpen && !wideLayout;
+  useEffect(() => {
+    if (peopleOverlay) memberCloseRef.current?.focus({ preventScroll: true });
+  }, [peopleOverlay]);
   const changeThemeMembers = (open: boolean) => {
-    if (theme === "linea") setLineaMembers(previous => ({ ...previous, [lineaMembersMode]: open }));
+    if (dockableMembers) setMembersPanel(previous => ({ ...previous, [membersMode]: open }));
     else setShowThemeMembers(open);
   };
   const closeThemeMembers = () => {
     changeThemeMembers(false);
-    memberToggleRef.current?.focus();
+    (memberToggleRef.current ?? actionsTrigger.current)?.focus();
   };
   const memberToggle = canToggleMembers ? (
-    <button type="button" ref={memberToggleRef} className="theme-members-toggle" aria-label="Persone" aria-expanded={membersOpen}
+    <button type="button" ref={memberToggleRef} className="theme-members-toggle" aria-label="Persone" title={membersOpen ? "Nascondi persone" : "Mostra persone"} aria-expanded={membersOpen}
       aria-controls="workspace-members" onClick={() => changeThemeMembers(!membersOpen)}><UsersRound size={19} /></button>
   ) : null;
 
-  const conversationActions = activeConversation ? (<div className="header-actions">
+  const callButton = activeConversation && (
+    <button onClick={() => startCall(activeConversation, false)} aria-label="Avvia chiamata" title="Avvia chiamata"><Phone size={isMobile ? 21 : 18} /></button>
+  );
+  const videoButton = activeConversation && (
+    <button onClick={() => startCall(activeConversation, true)} aria-label="Avvia videochiamata" title="Avvia videochiamata"><Video size={19} /></button>
+  );
+  const textChat = activeConversation && activeConversation.kind !== "voice_channel";
+  const pinsButton = textChat && (
+    <button type="button" className="linea-pins" aria-label={`Messaggi fissati (${extras.pins.length})`} aria-pressed={showPins} onClick={togglePinnedMessages} title={`Messaggi fissati (${extras.pins.length})`}><Pin size={17} /></button>
+  );
+  const searchButton = textChat && (
+    <button className="message-search-trigger" onClick={openMessageSearch} aria-label="Cerca nei messaggi" aria-expanded={showSearch} aria-controls={showSearch ? "message-search" : undefined} title="Cerca nei messaggi · Ctrl+K"><Search size={isMobile ? 21 : 18} /></button>
+  );
+  const cipherButton = textChat && keyStatus === "ready" && (
+    <button type="button" className="linea-trust-button" aria-label="Dettagli della cifratura" aria-expanded={showCipher} title="Cifratura end-to-end attiva" onClick={() => setShowCipher(current => !current)}><LockKeyhole size={16} /></button>
+  );
+  const secondaryActions = activeConversation ? (<div className="header-actions">
               <button
                 type="button"
                 className={`header-bell-btn ${isChatMuted(activeConversation.id) ? "muted" : ""}`}
@@ -1675,20 +1717,33 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   const next = toggleChatMute(activeConversation.id);
                   setToast(next ? "Notifiche silenziate per questa chat" : "Notifiche riattivate per questa chat");
                 }}
-                aria-label={isChatMuted(activeConversation.id) ? "Notifiche silenziate. Clicca per attivare." : "Notifiche attive. Clicca per silenziare."}
+                aria-label={isChatMuted(activeConversation.id) ? "Riattiva notifiche" : "Silenzia notifiche"}
                 title={isChatMuted(activeConversation.id) ? "Notifiche silenziate (Clicca per riattivare)" : "Notifiche attive (Clicca per silenziare)"}
               >
                 {isChatMuted(activeConversation.id) ? <BellOff size={18} /> : <Bell size={18} />}
               </button>
-              <button onClick={() => startCall(activeConversation, false)} aria-label="Avvia chiamata"><Phone size={18} /></button>
-              <button onClick={() => startCall(activeConversation, true)} aria-label="Avvia videochiamata"><Video size={19} /></button>
+              {!useActionSheet && callButton}
+              {!glassDesktop && videoButton}
+              {useActionSheet && !glassDesktop && pinsButton}
+              {useActionSheet && !glassDesktop && cipherButton}
+              {glass && !desktopLayout && memberToggle}
               <button onClick={()=>setIdentityTarget({kind:"conversation",id:activeConversation.id,value:activeConversation,readOnly:!!activeConversation.space_id&&!canManageSpace})} aria-label={activeConversation.kind==="group_dm"?"Personalizza gruppo":"Informazioni e aspetto del canale"} title="Nome, descrizione e aspetto"><Settings size={17}/></button>
               {activeConversation.kind === "group_dm" && (activeConversation.identity_customized || members.length > 2) && <button onClick={() => openGroupInvite(activeConversation)} aria-label="Invita al gruppo" title="Invita al gruppo"><UserPlus size={19}/></button>}
               {activeConversation.kind === "voice_channel" && <button onClick={()=>void copyText(`hush://channel/${activeConversation.id}`).then(()=>setToast("Link del canale copiato")).catch(()=>setToast("Impossibile copiare il link."))} aria-label="Copia link del canale" title="Condividi questo canale"><Copy size={17}/></button>}{activeSpace ? <button onClick={createInvite} aria-label="Copia invito"><UserPlus size={19} /></button> : null}
-              {["channel", "voice_channel"].includes(activeConversation.kind) && activeSpace?.owner_id === session.user.id ? <button onClick={deleteChannel} aria-label="Elimina canale"><Trash2 size={17} /></button> : null}
-              {compactChatTools && activeConversation.kind !== "voice_channel" && <button type="button" className="linea-pins" aria-label={`Messaggi fissati (${extras.pins.length})`} aria-pressed={showPins} onClick={togglePinnedMessages} title={`Messaggi fissati (${extras.pins.length})`}><Pin size={17} /></button>}
-              {activeConversation.kind !== "voice_channel" && !lineaDesktop ? <button className="message-search-trigger" onClick={openMessageSearch} aria-label="Cerca nei messaggi" aria-expanded={showSearch} aria-controls={showSearch?"message-search":undefined} title="Cerca nei messaggi · Ctrl+K"><Search size={17} /></button> : null}
+              {["channel", "voice_channel"].includes(activeConversation.kind) && activeSpace?.owner_id === session.user.id ? <button className="delete-channel" onClick={deleteChannel} aria-label="Elimina canale" title="Elimina canale"><Trash2 size={17} /></button> : null}
+              {!useActionSheet && compactChatTools && pinsButton}
+              {!useActionSheet && !lineaDesktop && searchButton}
             </div>) : null;
+
+  const quickActions = useActionSheet && activeConversation ? (
+    <div className={isMobile ? "mobile-header-actions" : "header-actions"}>
+      {callButton}
+      {glassDesktop && videoButton}
+      {glassDesktop && pinsButton}
+      {searchButton}
+      <button ref={actionsTrigger} onClick={() => setChatActionsOpen(true)} aria-label="Altre azioni della chat" title="Altre azioni" aria-haspopup="dialog"><MoreHorizontal size={21}/></button>
+    </div>
+  ) : secondaryActions;
 
   const accountControls = (<>
     {!isMobile ? <div className="desktop-call-slot" ref={setDesktopCallTarget} /> : stage.open ? (
@@ -1710,7 +1765,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
         <span className={`status-badge status-${userStatus}`} />
       </button>
       <div className="user-copy">
-        <strong>{profile.display_name}</strong>
+        <strong title={profile.display_name}>{profile.display_name}</strong>
         <div className="user-status-text-row">
           <button onClick={() => { void copyText(profile.username).then(() => setToast("Username copiato")).catch(() => setToast("Copia non riuscita. Il tuo username è @" + profile.username)); }}>@{profile.username}</button>
           <button
@@ -1723,8 +1778,8 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           </button>
         </div>
       </div>
-      <button onClick={() => openModal("settings")} aria-label="Impostazioni"><Settings size={16} /></button>
-      <button aria-label="Esci" onClick={() => { void supabase?.auth.signOut(); }}><LogOut size={16} /></button>
+      <button onClick={() => openModal("settings")} aria-label="Impostazioni" title="Impostazioni"><Settings size={16} /></button>
+      <button aria-label="Esci" title="Esci dall’account" onClick={() => { void supabase?.auth.signOut(); }}><LogOut size={16} /></button>
 
       {showStatusMenu ? (
         <div className="user-status-menu" role="menu">
@@ -1775,6 +1830,11 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       ) : null}
     </div>
   </>);
+  const recipientName = activeConversation && !activeSpaceId && !activeConversation.identity_customized
+    && !activeConversation.description && !activeConversation.icon_data
+    ? dmDetails[activeConversation.id]?.recipient?.display_name : undefined;
+  const conversationLabel = recipientName || activeConversation?.name || (activeSpaceId ? "Il tuo spazio Hush" : "Amici");
+  const memberCount = members.length === 1 ? "1 membro" : `${members.length} membri`;
   const chatHeader = (
     <header className={`chat-header ${safeCommunityImage(activeConversation?.banner_data) ? "has-conversation-banner" : ""}`}>
       {safeCommunityImage(activeConversation?.banner_data) && <img className="conversation-banner-image" src={activeConversation!.banner_data!} alt="" aria-hidden="true" />}
@@ -1784,12 +1844,22 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           setMobileBrowsing(true);
         } else setSidebarOpen(true);
       }} aria-label={isMobile ? "Torna alle conversazioni" : "Apri menu"}>{isMobile ? <ArrowLeft size={23}/> : <Menu size={20} />}</button>
-      {isMobile && activeConversation && !safeCommunityImage(activeConversation.icon_data) && !activeSpaceId && dmDetails[activeConversation.id]?.recipient && <span className="mobile-conversation-avatar" aria-hidden="true" style={{background:dmDetails[activeConversation.id].recipient!.avatar_color}}>{initialsFor(dmDetails[activeConversation.id].recipient!.display_name)}<ProfileImage path={dmDetails[activeConversation.id].recipient!.avatar_path} alt=""/></span>}
+      {isMobile && activeConversation && !safeCommunityImage(activeConversation.icon_data) && !activeSpaceId && dmDetails[activeConversation.id]?.recipient && <span className="mobile-conversation-avatar" aria-hidden="true" style={avatarStyle(dmDetails[activeConversation.id].recipient!.avatar_color)}>{initialsFor(dmDetails[activeConversation.id].recipient!.display_name)}<ProfileImage path={dmDetails[activeConversation.id].recipient!.avatar_path} alt=""/></span>}
       {safeCommunityImage(activeConversation?.icon_data)?<img className="conversation-header-icon" src={activeConversation!.icon_data!} alt=""/>:activeConversation?.kind === "voice_channel" ? <Volume2 size={21} className="hash-icon voice-icon" /> : activeConversation ? <Hash size={21} className="hash-icon" /> : <ShieldCheck size={21} className="hash-icon" />}
-      <div className="channel-heading"><button className="conversation-identity-trigger" title="Nome, descrizione e aspetto" disabled={!activeConversation} onClick={()=>activeConversation&&setIdentityTarget({kind:"conversation",id:activeConversation.id,value:activeConversation,readOnly:!!activeConversation.space_id&&!canManageSpace})}><strong>{(activeConversation && !activeConversation.identity_customized && !activeConversation.description && !activeConversation.icon_data && !activeSpaceId && dmDetails[activeConversation.id]?.recipient?.display_name) ? dmDetails[activeConversation.id].recipient!.display_name : (activeConversation?.name ?? (activeSpaceId ? "Il tuo spazio Hush" : "Amici"))}</strong>{activeConversation?.description&&<small title={activeConversation.description}>{activeConversation.description}</small>}</button><span>{activeConversation ? activeConversation.kind === "voice_channel" ? `${members.length} membri · canale vocale` : `${members.length} membri` : `Benvenuto, ${profile.display_name}`}</span></div>
-      {isMobile && activeConversation ? <div className="mobile-header-actions"><button onClick={() => startCall(activeConversation, false)} aria-label="Avvia chiamata"><Phone size={21}/></button>{activeConversation.kind !== "voice_channel" && <button onClick={openMessageSearch} aria-label="Cerca nei messaggi"><Search size={21}/></button>}<button onClick={() => setMobileActions(true)} aria-label="Altre azioni della chat"><MoreHorizontal size={21}/></button></div> : conversationActions}
-      {memberToggle}
-      {compactChatTools && wideLayout && activeConversation && activeConversation.kind !== "voice_channel" && keyStatus === "ready" && <button type="button" className="linea-trust-button" aria-label="Dettagli della cifratura" aria-expanded={showCipher} title="Cifratura end-to-end attiva" onClick={() => setShowCipher(current => !current)}><LockKeyhole size={15} /></button>}
+      <div className="channel-heading">
+        <button className="conversation-identity-trigger" title={activeConversation ? `${conversationLabel} · Informazioni e aspetto` : undefined}
+          disabled={!activeConversation} onClick={() => activeConversation && setIdentityTarget({
+            kind: "conversation", id: activeConversation.id, value: activeConversation, readOnly: !!activeConversation.space_id && !canManageSpace,
+          })}>
+          <strong>{conversationLabel}</strong>
+          {activeConversation?.description && <small title={activeConversation.description}>{activeConversation.description}</small>}
+        </button>
+        {activeConversation ? (members.length > 0 && <span>{glass && isMobile && textChat && keyStatus === "ready" && <LockKeyhole size={12} aria-label="Cifratura end-to-end attiva" />}{memberCount}{activeConversation.kind === "voice_channel" && " · canale vocale"}</span>) : <span>Benvenuto, {profile.display_name}</span>}
+      </div>
+      {glassDesktop && cipherButton}
+      {quickActions}
+      {(!glass || desktopLayout) && memberToggle}
+      {!glass && compactChatTools && wideLayout && cipherButton}
       {lineaDesktop && activeConversation && activeConversation.kind !== "voice_channel" && <button type="button" className="linea-message-search" aria-label="Cerca nei messaggi del canale" aria-expanded={showSearch} aria-controls={showSearch ? "message-search" : undefined} onClick={openMessageSearch} title="Cerca nei messaggi · Ctrl+K"><span>Cerca in {activeConversation.name}</span><Search size={15} /></button>}
     </header>
   );
@@ -1801,7 +1871,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       role: rolesForUser(roleContext, person.id)[0],
       presence: person.id === session.user.id ? userStatus : remoteStatuses[person.id] === "dnd" ? "dnd" : online.has(person.id) ? "online" : "invisible",
     }));
-    const groupByPresence = theme === "abissi";
+    const groupByPresence = theme === "abissi" || theme === "liquid-glass";
     if (!groupByPresence && (!lineaDesktop || !activeSpaceId)) return [{ id: "all", label: "", rows }];
     const sections = new Map<string, { id: string; label: string; position: number; rows: typeof rows }>();
     for (const row of rows) {
@@ -1901,6 +1971,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   return (
     <div className="app-shell" data-mobile-view={mobileBrowsing ? "browse" : "content"} data-members-open={membersOpen ? "true" : undefined} data-linea-call={lineaDesktop && stage.expanded ? "true" : undefined}>
       <DotPattern />
+      {glass && window.hushWindow && <div className="glass-title"><BrandMark size={17} /> Hush</div>}
       {lineaDesktop && <div className="linea-titlebar"><nav aria-label="Cronologia di navigazione"><button type="button" disabled={!history.back.length} onClick={() => goInHistory("back")} aria-label="Indietro" title="Indietro"><ArrowLeft size={16} /></button><button type="button" disabled={!history.forward.length} onClick={() => goInHistory("forward")} aria-label="Avanti" title="Avanti"><ArrowRight size={16} /></button></nav><span>{activeSpace?.name ?? "Messaggi diretti"}</span></div>}
       <aside className="server-rail" aria-label="Server" onClickCapture={() => { setMobileBrowsing(true); setSidebarOpen(false); }}>
         <div className={`rail-item ${activeSpaceId === null ? "is-selected" : ""}`}><button className={`brand-mark ${activeSpaceId === null ? "selected" : ""}`} aria-current={activeSpaceId===null?"page":undefined} onClick={() => { recordNavigation(null, null); setActiveSpaceId(null); setActiveConversationId(null); setStage((current) => current.open ? { ...current, expanded: false } : current); }} aria-label={`Messaggi diretti e amici${incomingFriendRequests ? `, ${incomingFriendRequests} richieste ricevute` : ""}`} title="Messaggi diretti e amici"><BrandMark size={28} />{incomingFriendRequests>0&&<span className="friends-rail-badge">{incomingFriendRequests}</span>}</button></div>
@@ -1917,7 +1988,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           <span><span className="eyebrow">spazio privato</span><strong>{activeSpace?.name ?? (isMobile ? "Messaggi" : "Messaggi diretti")}</strong>{activeSpace?.description&&<small title={activeSpace.description}>{activeSpace.description}</small>}</span>
           {activeSpace ? <ChevronDown size={17} /> : null}
         </button>}
-        {lineaDesktop && !activeSpace && <div className="linea-dm-finder"><label><Search size={15} /><input type="search" value={dmQuery} onChange={event => setDmQuery(event.target.value)} placeholder="Trova una conversazione" aria-label="Trova una conversazione" /></label></div>}
+        {(lineaDesktop || glassDesktop) && !activeSpace && <div className="linea-dm-finder"><label><Search size={15} /><input type="search" value={dmQuery} onChange={event => setDmQuery(event.target.value)} placeholder="Trova una conversazione" aria-label="Trova una conversazione" /></label></div>}
         <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Chiudi menu"><X size={18} /></button>
         {isMobile && !activeSpace && <div className="mobile-browse-tools"><label><Search size={18}/><input type="search" value={dmQuery} onChange={event => setDmQuery(event.target.value)} placeholder="Cerca una conversazione" aria-label="Cerca una conversazione" /></label><button onClick={() => openModal("dm")} aria-label="Nuova conversazione"><Plus size={21}/></button></div>}
         <div className="sidebar-scroll">
@@ -1938,6 +2009,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                     onDragOver={e=>{if(dragChannelId)e.preventDefault();}}
                     onDrop={e=>{e.preventDefault();void dropChannel(channel.id);}}
                     key={channel.id}
+                    title={channel.name} aria-current={activeConversationId === channel.id ? "page" : undefined}
                     className={`channel-row voice-row ${activeConversationId === channel.id ? "active" : ""}`}
                     onContextMenu={event => {event.preventDefault();setContextMenu(null);setWorkspaceMenu({x:event.clientX,y:event.clientY,conversation:channel});}}
                     onClick={() => {
@@ -1955,8 +2027,8 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
             </>
           ) : (
             <div className="channel-section">
-              <div className="section-label"><span>messaggi diretti</span><button onClick={() => openModal("dm")} aria-label="Nuovo gruppo DM"><Plus size={14} /></button></div>
-              {sortWorkspaceItems(directMessages, [...workspacePreferences.pinned, ...workspacePreferences.favorites.filter(id => !workspacePreferences.pinned.includes(id))]).filter(conversation => !dmQuery.trim() || `${conversation.name} ${dmDetails[conversation.id]?.recipient?.display_name ?? ""} ${dmDetails[conversation.id]?.recipient?.username ?? ""}`.toLocaleLowerCase().includes(dmQuery.trim().toLocaleLowerCase())).map((conversation) => {
+              <div className="section-label"><span>messaggi diretti</span>{!isMobile && <button onClick={() => openModal("dm")} aria-label="Nuova conversazione" title="Nuova conversazione"><Plus size={16} /></button>}</div>
+              {visibleConversations.map((conversation) => {
                 const details = dmDetails[conversation.id];
                 const partner = details?.recipient;
                 const isGroup=!!conversation.identity_customized||!!conversation.icon_data||!!conversation.description;
@@ -1966,6 +2038,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
 
                 return (
                   <button
+                    title={displayName} aria-current={activeConversationId === conversation.id ? "page" : undefined}
                     className={`dm-row ${activeConversationId === conversation.id ? "active" : ""} ${safeCommunityImage(conversation.banner_data) ? "has-conversation-banner" : ""}`}
                     key={conversation.id}
                     onClick={() => {
@@ -1978,7 +2051,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                     onContextMenu={event => { event.preventDefault(); setContextMenu(null); setWorkspaceMenu({x:event.clientX,y:event.clientY,conversation}); }}
                   >
                     {safeCommunityImage(conversation.banner_data) && <img className="conversation-banner-image" src={conversation.banner_data!} alt="" aria-hidden="true" />}
-                    <span className="dm-avatar" style={{ backgroundColor: avatarColor }}>
+                    <span className="dm-avatar" style={avatarStyle(avatarColor)}>
                       {safeCommunityImage(conversation.icon_data) ? <img className="community-icon-img" src={conversation.icon_data!} alt=""/> : partner?.avatar_path ? (
                         <ProfileImage path={partner.avatar_path} alt="" className="dm-avatar-img" />
                       ) : conversation.identity_customized ? <span className="dm-avatar-initials">{initialsFor(conversation.name)}</span> : partner ? (
@@ -1995,7 +2068,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   </button>
                 );
               })}
-              {!loading && directMessages.length === 0 ? <p className="sidebar-empty">Nessun gruppo DM</p> : null}
+              {!loading && !visibleConversations.length ? <p className="sidebar-empty">{dmQuery.trim() ? "Nessuna conversazione trovata." : "Usa + per iniziare una conversazione."}</p> : null}
             </div>
           )}
         </div>
@@ -2008,7 +2081,9 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
         <div className="linea-call-stage" ref={setLineaStageTarget} />
       </>}
 
-      {isMobile && mobileActions && <Modal className="mobile-actions-sheet" title="Azioni della chat" onClose={() => setMobileActions(false)}><div onClick={event => { if ((event.target as Element).closest('button')) setMobileActions(false); }}>{conversationActions}<button className="mobile-sheet-pins" onClick={() => {togglePinnedMessages();setMobileActions(false);}}>Messaggi fissati ({extras.pins.length})</button><button className="mobile-sheet-pins" onClick={() => {setShowCipher(value => !value);setMobileActions(false);}}>Dettagli della cifratura</button></div></Modal>}
+      {useActionSheet && activeConversation && chatActionsOpen && <Modal className="mobile-actions-sheet" title="Azioni della chat" onClose={() => setChatActionsOpen(false)}><div onClick={event => { if ((event.target as Element).closest('button')) setChatActionsOpen(false); }}>
+        {secondaryActions}
+      </div></Modal>}
       <main className="chat-panel">
         {!lineaDesktop && chatHeader}
         {quotaChannelTabs && <nav className="quota-channel-tabs" aria-label="Canali di testo">{textChannelSection}</nav>}
@@ -2039,6 +2114,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           onClose={leaveCall}
           dockTarget={desktopCallTarget}
           stageTarget={lineaDesktop ? lineaStageTarget : null}
+          compactMusic={glass && !wideLayout}
           onExpand={() => setStage(current => ({...current, expanded: true}))}
         />
 
@@ -2047,7 +2123,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
             <section className="workspace-empty voice-room-card">
               <div className="voice-room-mark"><Volume2 size={30} /></div>
               <span className="eyebrow">stanza vocale cifrata</span>
-              <h1>{activeConversation.name}</h1>
+              <h1 title={conversationLabel}>{conversationLabel}</h1>
               <p>Ritrovatevi in voce, accendete la videocamera o condividete lo schermo. Scegli tu come partecipare.</p>
               <div className="voice-room-actions">
                 <button className="empty-primary" onClick={() => startCall(activeConversation, false)}><Phone size={17} /> Entra in voce</button>
@@ -2057,14 +2133,22 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           </div>
         ) : (
           <>
-            {(!compactChatTools || !wideLayout || keyStatus !== "ready") && <button className={`trust-line key-${keyStatus}`} onClick={() => keyStatus === "ready" && setShowCipher((current) => !current)} disabled={keyStatus !== "ready"}>
-              <span className="trust-signal"><LockKeyhole size={14} /><EncryptedLabel text={keyStatus === "ready" ? "E2EE ATTIVA" : keyStatus === "waiting" ? "CHIAVE RICHIESTA" : "PREPARAZIONE CHIAVE"} /></span>
-              <span>{keyStatus === "ready" ? <>Impronta <code>{fingerprint}</code></> : keyStatus === "waiting" ? "Un membro deve aprire questa conversazione per autorizzare il dispositivo." : "Cifratura del dispositivo in corso…"}</span>
+            {glass && keyStatus !== "ready" && (
+              <div className={`chat-status key-${keyStatus}`} role="status">
+                <LockKeyhole size={16} />
+                {keyStatus === "waiting" ? "Un membro deve aprire la chat per autorizzare questo dispositivo."
+                  : keyStatus === "error" ? "Impossibile aprire la chat." : "Preparazione della chat…"}
+              </div>
+            )}
+            {!glass && (!compactChatTools || !wideLayout || keyStatus !== "ready") && <button className={`trust-line key-${keyStatus}`} onClick={() => keyStatus === "ready" && setShowCipher((current) => !current)} disabled={keyStatus !== "ready"}>
+              <span className="trust-signal"><LockKeyhole size={14} /><EncryptedLabel text={keyStatus === "ready" ? "E2EE ATTIVA" : keyStatus === "waiting" ? "CHIAVE RICHIESTA" : keyStatus === "error" ? "ERRORE" : "PREPARAZIONE CHIAVE"} /></span>
+              <span>{keyStatus === "ready" ? <>Impronta <code>{fingerprint}</code></> : keyStatus === "waiting" ? "Un membro deve aprire questa conversazione per autorizzare il dispositivo." : keyStatus === "error" ? "Impossibile aprire la chat." : "Preparazione della chat…"}</span>
               {keyStatus === "ready" ? <span className="trust-action">{showCipher ? "Nascondi" : "Verifica"}</span> : null}
             </button>}
             {showSearch && <MessageSearch key={activeConversation.id} name={activeConversation.name} query={search} onChange={setSearch} onClose={closeMessageSearch} onSearch={()=>void searchHistory()} onStop={()=>{searchGenerationRef.current++;setSearchingHistory(false);setHistoryNotice(`${historyResults?.length??0} risultati · ricerca interrotta`);}} searching={searchingHistory} ready={keyStatus==="ready"} resultCount={filteredMessages.length} notice={historyNotice}/>}
-            {!compactChatTools && <div className="chat-tools"><button aria-pressed={showPins} onClick={togglePinnedMessages}>Messaggi fissati ({extras.pins.length})</button></div>}
-            {showCipher ? <section className="cipher-inspector"><div>{compactChatTools && wideLayout && fingerprint && <p className="linea-fingerprint">Impronta della chiave <code>{fingerprint}</code></p>}<span className="eyebrow">ultimo pacchetto salvato</span><code>{latestCipher ? `${latestCipher.iv}.${latestCipher.ciphertext}` : "Nessun messaggio inviato."}</code></div><button onClick={() => setShowCipher(false)} aria-label="Chiudi"><X size={16} /></button></section> : null}
+            {!compactChatTools && !useActionSheet && <div className="chat-tools"><button aria-pressed={showPins} onClick={togglePinnedMessages}>Messaggi fissati ({extras.pins.length})</button></div>}
+            {glass && showPins && <button className="pins-filter" onClick={togglePinnedMessages}><Pin size={15}/> Messaggi fissati · {extras.pins.length}<X size={15} /> Torna alla chat</button>}
+            {showCipher ? <section className="cipher-inspector"><div>{(useActionSheet || (compactChatTools && wideLayout)) && fingerprint && <p className="linea-fingerprint">Impronta della chiave <code>{fingerprint}</code></p>}<span className="eyebrow">Ultimo messaggio cifrato</span><code>{latestCipher ? `${latestCipher.iv}.${latestCipher.ciphertext}` : "Nessun messaggio inviato."}</code></div><button onClick={() => setShowCipher(false)} aria-label="Chiudi"><X size={16} /></button></section> : null}
             <div className="chat-content chat-content-text">
               <div className="messages" ref={messagesRef} onScroll={event => {
                 const element = event.currentTarget;
@@ -2072,8 +2156,18 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                 if (away && browsingHistory) pagination.freeze();
                 setAwayFromBottom(away);
               }}>
-                <section className="channel-intro"><div className="intro-icon"><Hash size={28} /></div><span className="eyebrow">il vostro spazio</span><h1>{activeConversation.name}</h1><p>Un posto per ritrovarvi. I messaggi sono protetti dalla cifratura end-to-end.</p></section>
-                {filteredMessages.length === 0 ? <div className="conversation-empty">{search ? "Nessun messaggio corrisponde alla ricerca." : keyStatus === "waiting" ? "Chiave richiesta. Chiedi a un membro di aprire questa conversazione." : "Nessun messaggio. Scrivi il primo."}</div> : null}
+                {keyStatus === "ready" && !search && !showPins && !hasOlder && !pagination.hasMore && (
+                  <section className="channel-intro">
+                    {glass && <SoundWave />}
+                    <div className="intro-icon">{activeSpaceId ? <Hash size={25} /> : <MessageCircleMore size={25} />}</div>
+                    <h1 title={conversationLabel}>{conversationLabel}</h1>
+                    <p>{activeConversation.description || (activeSpaceId ? "Inizio del canale" : "Inizio della conversazione")}</p>
+                  </section>
+                )}
+                {filteredMessages.length === 0 && (keyStatus === "ready" || keyStatus === "error") ? <div className="conversation-empty">{keyStatus === "error" ? <button className="history-load" onClick={() => setKeyRetry(value => value + 1)}>Riprova a caricare la chat</button>
+                  : search ? "Nessun messaggio corrisponde alla ricerca."
+                  : showPins ? "Nessun messaggio fissato."
+                  : canWrite ? "Scrivi il primo messaggio." : "Nessun messaggio in questo canale."}</div> : null}
                 {(hasOlder || (browsingHistory && pagination.hasMore)) && <button className="history-load" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "Caricamento…" : browsingHistory && pagination.hasMore ? "Mostra messaggi precedenti" : "Carica messaggi precedenti"}</button>}
                 {messageRows}
                 <div ref={messageEnd} />
@@ -2105,7 +2199,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
               {mentionOptions.length>0 && <div id="mention-options" className="mention-suggestions" role="listbox" aria-label="Menzioni">{mentionOptions.map((target,index)=><button key={`${target.kind}:${target.id}`} id={`mention-option-${index}`} role="option" aria-selected={index===Math.min(mentionIndex,mentionOptions.length-1)} type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>insertMention(target)}><strong style={{color:target.color}}>@{target.label}</strong><span>{target.name}</span></button>)}</div>}
               <form
                 className="composer"
-                data-read-only={lineaDesktop && !canWrite ? "true" : undefined}
+                data-read-only={(lineaDesktop || glass) && !canWrite ? "true" : undefined}
                 onSubmit={sendMessage}
                 onPaste={handlePaste}
                 onKeyDown={(event) => { if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) void playChatSound("typing"); }}
@@ -2127,9 +2221,9 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   onClick={() => fileInputRef.current?.click()}
                   disabled={!canWrite || keyStatus !== "ready" || uploadingMedia}
                   aria-label="Allega file"
-                  title="Allega un file · pulizia annuale dopo 12 mesi"
+                  title="Allega un file · conservato per 12 mesi"
                 >
-                  {isMobile ? <Plus size={22}/> : <ImagePlus size={19} />}
+                  {isMobile ? <Plus size={22}/> : <Paperclip size={19} />}
                 </button>
                 <textarea rows={1} maxLength={8000}
                   ref={messageInputRef}
@@ -2140,7 +2234,8 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   onChange={event => {setDraft(event.target.value);setMentionCursor(event.target.selectionStart);setMentionIndex(0);setMentionDismissed(false); if(activeChannelRef.current && Date.now()-typingSentRef.current > 2000) {typingSentRef.current=Date.now(); void broadcastTyping(activeChannelRef.current, session.user.id, !!event.target.value).catch(() => undefined);}}}
                   onKeyDown={event => {if(!event.nativeEvent.isComposing&&mentionOptions.length){if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();setMentionIndex(index=>(index+(event.key==="ArrowDown"?1:-1)+mentionOptions.length)%mentionOptions.length);return;}if((event.key==="Enter"&&!event.shiftKey)||event.key==="Tab"){event.preventDefault();insertMention(mentionOptions[Math.min(mentionIndex,mentionOptions.length-1)]);return;}if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setMentionDismissed(true);return;}}if(event.key === "Enter" && !isMobile && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault();event.currentTarget.form?.requestSubmit();}}}
                   disabled={!canWrite || keyStatus !== "ready" || uploadingMedia}
-                  placeholder={!canWrite ? "Non hai il permesso di scrivere in questo canale" : keyStatus === "ready" ? (uploadingMedia ? "Cifratura e caricamento file…" : `Scrivi in ${activeConversation.name}`) : "In attesa della chiave…"}
+                  placeholder={keyStatus !== "ready" ? "Chat non disponibile" : !canWrite ? "Canale in sola lettura"
+                    : uploadingMedia ? "Cifratura e caricamento file…" : isMobile || conversationLabel.length > 22 ? "Scrivi un messaggio…" : `Scrivi in ${conversationLabel}`}
                   aria-label="Messaggio"
                 />
                 <div className="composer-emoji-wrap">
@@ -2149,7 +2244,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                     className={`composer-emoji-btn ${showEmojiPicker ? "active" : ""}`}
                     onClick={() => setShowEmojiPicker((current) => !current)}
                     disabled={!canWrite || keyStatus !== "ready" || uploadingMedia}
-                    aria-label="Aggiungi emoji"
+                    aria-label="Aggiungi emoji" title="Aggiungi emoji"
                     aria-expanded={showEmojiPicker}
                   >
                     <Smile size={19} />
@@ -2165,7 +2260,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   className="send-button"
                   type="submit"
                   disabled={!canWrite || (!draft.trim() && !pendingFile) || keyStatus !== "ready" || uploadingMedia}
-                  aria-label="Invia messaggio"
+                  aria-label="Invia messaggio" title="Invia messaggio"
                 >
                   {uploadingMedia ? <Loader2 size={17} className="attachment-spinner" /> : <Send size={17} />}
                 </button>
@@ -2178,12 +2273,26 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
         )}
       </main>
 
+      {peopleOverlay && <button className="people-scrim" tabIndex={-1} aria-label="Chiudi elenco persone" onClick={closeThemeMembers} />}
       <aside className="member-sidebar" id="workspace-members" aria-labelledby="workspace-members-heading" onKeyDown={event => {
-        if (canToggleMembers && event.key === "Escape" && !event.defaultPrevented) closeThemeMembers();
+        if (canToggleMembers && event.key === "Escape" && !event.defaultPrevented && !viewedProfile && !contextMenu) {
+          event.stopPropagation();
+          closeThemeMembers();
+        }
+        if (peopleOverlay && event.key === "Tab") {
+          const controls = event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (event.target === (event.shiftKey ? first : last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }
       }}>
-        <div className="member-heading"><span id="workspace-members-heading">{lineaDesktop ? "Membri" : "Persone"}</span><span>{members.length || 1}</span>{canToggleMembers && <button type="button" className="theme-members-close" aria-label="Nascondi persone" onClick={closeThemeMembers}><X size={16} /></button>}</div>
+        <div className="member-heading"><span id="workspace-members-heading">{lineaDesktop ? "Membri" : "Persone"}</span>{members.length > 0 && <span>{members.length}</span>}{canToggleMembers && <button type="button" ref={memberCloseRef} className="theme-members-close" aria-label="Nascondi persone" title="Nascondi persone" onClick={closeThemeMembers}><X size={16} /></button>}</div>
         <div className="member-list">
-          {memberSections.map(section => <div key={section.id} className={section.label ? "linea-member-section" : undefined}>
+          {glass && !members.length && <p className="sidebar-empty">{keyStatus === "loading" ? "Caricamento…" : "Elenco non disponibile"}</p>}
+          {(!glass || members.length > 0) && memberSections.map(section => <div key={section.id} className={section.label ? "linea-member-section" : undefined}>
             {section.label && <h3>{section.label} <span>{section.rows.length}</span></h3>}
             {section.rows.map(({ person: member, role, presence }) => (
             <button
@@ -2200,7 +2309,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   inCall: stage.open,
                 });
               }}
-              aria-label={`Profilo di ${member.display_name}`}
+              title={member.display_name} aria-label={`Profilo di ${member.display_name}`}
             ><span className="member-avatar"><Avatar profile={member} /><i className={`status status-${presence === "invisible" ? "away" : presence}`} /></span><span><strong style={{color:role?.color}}>{member.display_name}</strong><small>{role?.name??`@${member.username}`}</small></span></button>
             ))}
           </div>)}

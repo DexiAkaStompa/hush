@@ -1,7 +1,7 @@
 // Adapted from the supplied Tahoe reference: the rounded edge bends transmitted
 // light with a circular falloff. Text remains outside the backdrop filter.
 const NS = "http://www.w3.org/2000/svg";
-const SURFACES = ".modal-card,.user-context-menu,.user-status-menu,.emoji-picker-popover,.message-options,.music-source-form,.incoming-call-card,.hush-profile-popover,.hush-profile-role-picker,.call-widget-popover,.toast,.composer,.chat-header,.call-widget";
+const SURFACES = ".modal-card,.user-context-menu,.user-status-menu,.emoji-picker-popover,.message-options,.music-source-form,.incoming-call-card,.hush-profile-popover,.hush-profile-role-picker,.call-widget-popover,.toast,.composer";
 const CONTROLS = "button:not(:disabled),.composer,.auth-input";
 export const MAX_GLASS_LENSES = 12;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -88,7 +88,7 @@ export function installLiquidGlass() {
     const filter = entry.filter;
     filter.setAttribute("width", String(width)); filter.setAttribute("height", String(height));
     // Only generated numeric dimensions and our own canvas URL enter the SVG.
-    const blur = element.matches(".composer,.chat-header,.call-widget") ? 1.4 : 5;
+    const blur = element.matches(".composer") ? 1.4 : 5;
     filter.innerHTML = `<feImage href="${field}" width="${width}" height="${height}" preserveAspectRatio="none" result="edge"/><feDisplacementMap in="SourceGraphic" in2="edge" scale="16" xChannelSelector="R" yChannelSelector="G" result="bend"/><feGaussianBlur in="bend" stdDeviation="${blur}"/>`;
     entry.key = key;
     element.style.setProperty("--liquid-refraction", `url("#${filter.id}") saturate(1.16)`);

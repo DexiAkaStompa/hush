@@ -25,7 +25,7 @@ export type Theme = {
 };
 
 export const THEMES: readonly Theme[] = [
-  { id: "liquid-glass", name: "Liquid Glass", description: "Vetro limpido, bordi rifrangenti e riflessi di luce", swatches: ["#171a1d", "#72777c", "#f5f6f7"] },
+  { id: "liquid-glass", name: "Liquid Glass", description: "Vetro blu notte, accenti pervinca e verde acqua", swatches: ["#101321", "#2a3249", "#acbaff"] },
   ...DESIGNS,
   { id: "midnight", name: "Midnight", description: "AMOLED profondo, indaco tenue", swatches: ["#000000", "#0d101a", "#8998ff"] },
   { id: "tokyo-night", name: "Tokyo Night", description: "Blu notte e insegne soffuse", swatches: ["#1a1b26", "#24283b", "#7aa2f7"] },

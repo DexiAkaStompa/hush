@@ -1,8 +1,10 @@
+import { avatarStyle } from "../lib/avatar-style";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   Copy,
   CornerUpLeft,
+  LockKeyhole,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -269,7 +271,7 @@ export function ChatMessage({
         >
           <span
             className="avatar"
-            style={{ backgroundColor: sender.avatar_color }}
+            style={avatarStyle(sender.avatar_color)}
           >
             {initialsFor(sender.display_name)}
             <ProfileImage path={sender.avatar_path} alt="" />
@@ -280,7 +282,7 @@ export function ChatMessage({
         {!compact && (
           <div className="message-meta">
             <button
-              className="message-author-button"
+              className="message-author-button" title={message.author}
               style={{ color: senderRole?.color }}
               onClick={(event) => onProfile(event.currentTarget)}
             >
@@ -361,6 +363,8 @@ export function ChatMessage({
               </button>
             </div>
           </form>
+        ) : message.decryptionFailed ? (
+          <span className="message-unavailable"><LockKeyhole size={15} />{message.body}</span>
         ) : message.body ? (
           <MessageText
             text={message.body}
@@ -380,7 +384,7 @@ export function ChatMessage({
             targets={mentionTargets}
           />
         ) : null}
-        {message.body && !editing && (
+        {message.body && !message.decryptionFailed && !editing && (
           <LinkEmbeds text={message.body} onHushLink={onHushLink} />
         )}
         {message.attachment && (
@@ -483,6 +487,7 @@ export function ChatMessage({
               Rispondi
             </button>
             <button
+              disabled={message.decryptionFailed || !message.body}
               onClick={() => {
                 setMenu(false);
                 void copyText(message.body)
@@ -506,7 +511,7 @@ export function ChatMessage({
             {message.senderId === selfId && (
               <>
                 <button
-                  disabled={!canEdit}
+                  disabled={!canEdit || message.decryptionFailed}
                   onClick={() => {
                     setText(message.body);
                     setEditing(true);

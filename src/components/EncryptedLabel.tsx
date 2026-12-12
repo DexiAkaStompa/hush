@@ -6,7 +6,10 @@ export function EncryptedLabel({ text }: { text: string }) {
   const [visible, setVisible] = useState(text);
 
   useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setVisible(text);
+      return;
+    }
     let frame = 0;
     const timer = window.setInterval(() => {
       frame += 1;

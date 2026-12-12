@@ -1,3 +1,4 @@
+import { avatarStyle } from "../lib/avatar-style";
 import { useEffect, useRef, useState } from "react";
 import {createPortal} from "react-dom";
 import {
@@ -130,7 +131,7 @@ export function UserContextMenu({
       <div className="user-context-header">
         <div
           className="user-context-avatar"
-          style={{ backgroundColor: target.user.avatar_color || "#73b7ff" }}
+          style={avatarStyle(target.user.avatar_color)}
         >
           {initialsFor(target.user.display_name)}
           {target.user.avatar_path ? (

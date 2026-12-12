@@ -7,6 +7,14 @@ ricevere i loro pacchetti esistenti.
 Rust è il download principale di [hush.contact](https://hush.contact/) su
 Windows x64. Per una nuova installazione puoi scaricare direttamente Hush Rust.
 
+## Novità della 0.5.73
+
+- Liquid Glass ha una nuova palette blu notte e un’icona coordinata su desktop e Android.
+- Puoi aprire e chiudere l’elenco delle persone. Le azioni della chat sono raccolte nel menu con i tre puntini.
+- Le chat distinguono i messaggi in attesa di decifratura dagli errori di lettura.
+- La schermata di accesso e i controlli delle chiamate si adattano meglio alle finestre piccole.
+- Se usi un altro tema, puoi provare Liquid Glass da Impostazioni → Aspetto.
+
 ## Novità della 0.5.72
 
 Le chat mostrano subito gli ultimi 40 messaggi. I precedenti si aprono a

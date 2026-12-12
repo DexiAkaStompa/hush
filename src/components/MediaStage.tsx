@@ -1,3 +1,4 @@
+import { avatarStyle } from "../lib/avatar-style";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CallDock } from "./CallDock";
@@ -39,6 +40,7 @@ type MediaStageProps = {
   onClose: () => void;
   dockTarget?: HTMLElement | null;
   stageTarget?: HTMLElement | null;
+  compactMusic?: boolean;
   onExpand?: () => void;
 };
 
@@ -221,7 +223,7 @@ function StreamTile({
           </div>
           <div
             className={`big-avatar ${isSpeaking ? "speaking" : ""}`}
-            style={{ backgroundColor: avatarColor }}
+            style={avatarStyle(avatarColor)}
           >
             <span className="big-avatar-initials">{initialsFor(cleanName)}</span>
             {profile?.avatar_path ? (
@@ -277,6 +279,7 @@ export function MediaStage({
   onClose,
   dockTarget,
   stageTarget,
+  compactMusic = false,
   onExpand,
 }: MediaStageProps) {
   const settings = useMediaSettings();
@@ -886,11 +889,11 @@ export function MediaStage({
       <header className="stage-header">
         <div><span className="eyebrow"><span className="live-dot" /> {roomName}</span><h2>{participants.length ? `${participants.length + 1} partecipanti` : "1 partecipante"}</h2></div>
         <div className="stage-header-actions">
-          {stageTarget && <button type="button" className="icon-button" onClick={() => setShowStageMusic(open => !open)} aria-label="Musica condivisa" aria-expanded={showStageMusic} title="Musica condivisa"><Music2 size={16} /></button>}
+          {(stageTarget || compactMusic) && <button type="button" className="icon-button" onClick={() => setShowStageMusic(open => !open)} aria-label="Musica condivisa" aria-expanded={showStageMusic} title="Musica condivisa"><Music2 size={16} /></button>}
           <button className="icon-button" onClick={onMinimize} aria-label="Riduci chiamata"><Minimize2 size={18} /></button>
         </div>
       </header>
-      <div className="stage-music" hidden={Boolean(stageTarget) && !showStageMusic}><RoomMusic conversationId={conversationId} /></div>
+      <div className="stage-music" hidden={(Boolean(stageTarget) || compactMusic) && !showStageMusic}><RoomMusic conversationId={conversationId} /></div>
       <div className="stage-grid call-grid">
         <StreamTile
           stream={localStream}
@@ -933,7 +936,7 @@ export function MediaStage({
       <div className="call-controls">
         <button className={mic ? "control mic active" : "control mic"} onClick={() => { void toggleMic(); }} aria-pressed={mic} aria-label={mic ? "Disattiva microfono" : "Attiva microfono"}>{mic ? <Mic size={19} /> : <MicOff size={19} />}</button>
         <button className={camera ? "control camera active" : "control camera"} onClick={() => { void toggleCamera(); }} disabled={sharing} aria-pressed={camera} aria-label={camera ? "Disattiva videocamera" : "Attiva videocamera"}>{camera ? <Video size={19} /> : <VideoOff size={19} />}</button>
-        {typeof navigator.mediaDevices?.getDisplayMedia === 'function' && <button className={sharing ? "control share active" : "control share"} onClick={() => { void toggleShare(); }} aria-pressed={sharing}><MonitorUp size={19} /><span>{sharing ? "Interrompi" : "Condividi"}</span></button>}
+        {typeof navigator.mediaDevices?.getDisplayMedia === 'function' && <button className={sharing ? "control share active" : "control share"} onClick={() => { void toggleShare(); }} aria-pressed={sharing} aria-label={sharing ? "Interrompi condivisione" : "Condividi schermo"}><MonitorUp size={19} /><span>{sharing ? "Interrompi" : "Condividi"}</span></button>}
         <button className="control hangup" onClick={onClose} aria-label="Lascia chiamata"><PhoneOff size={19} /></button>
       </div>
     </section>

@@ -1,3 +1,4 @@
+import { avatarStyle } from "../lib/avatar-style";
 import { useEffect } from "react";
 import { Phone, PhoneOff, Video } from "lucide-react";
 import { ProfileImage } from "./ProfileImage";
@@ -32,7 +33,7 @@ export function IncomingCallDialog({ call, onAccept, onDecline }: IncomingCallDi
       <div className="incoming-call-card">
         <div
           className="incoming-call-avatar"
-          style={{ backgroundColor: call.caller.avatar_color || "#73b7ff" }}
+          style={avatarStyle(call.caller.avatar_color)}
         >
           <span className="incoming-call-initials">{initialsFor(call.caller.display_name)}</span>
           {call.caller.avatar_path ? (

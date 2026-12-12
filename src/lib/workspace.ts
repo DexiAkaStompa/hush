@@ -39,6 +39,7 @@ export type DecryptedMessage = {
   author: string;
   initials: string;
   body: string;
+  decryptionFailed?: boolean;
   attachment?: ChatAttachmentMeta | null;
   createdAt: string;
   editedAt?: string | null;
@@ -220,6 +221,7 @@ export async function loadAndDecryptMessages(
   return Promise.all(rows.map(async (row) => {
     const profile = row.sender_id ? profileById.get(row.sender_id) : undefined;
     const encrypted = { v: 1 as const, iv: row.nonce, ciphertext: row.ciphertext };
+    let decryptionFailed = false;
     let body = "Messaggio non decifrabile con la chiave corrente.";
     let attachment: ChatAttachmentMeta | null = null;
     let replyId: string | null = null;
@@ -231,13 +233,14 @@ export async function loadAndDecryptMessages(
       attachment = unpacked.attachment;
       replyId = unpacked.replyId;
       mentions = unpacked.mentions;
-    } catch { /* keep explicit failure */ }
+    } catch { decryptionFailed = true; }
     return {
       id: row.id,
       senderId: row.sender_id,
       author: profile?.display_name ?? "Utente eliminato",
       initials: initialsFor(profile?.display_name ?? "Utente eliminato"),
       body,
+      decryptionFailed,
       attachment,
       createdAt: row.created_at,
       editedAt: row.updated_at ?? null,

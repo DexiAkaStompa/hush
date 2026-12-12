@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import sharp from "sharp";
 const source = await readFile("public/favicon.svg");
+const mark = await readFile("public/logo.svg");
 for (const [density, size] of Object.entries({
   mdpi: 48,
   hdpi: 72,
@@ -22,12 +23,12 @@ for (const [density, size] of Object.entries({
           width: canvas,
           height: canvas,
           channels: 4,
-          background: "#f1f1f2",
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
         },
       })
         .composite([
           {
-            input: await sharp(source).resize(size, size).png().toBuffer(),
+            input: await sharp(mark).resize(Math.round(canvas * 0.70)).png().toBuffer(),
             gravity: "centre",
           },
         ])
@@ -44,7 +45,7 @@ for (const dir of await readdir("android/app/src/main/res")) {
     dir.startsWith("drawable-port-")
   ) {
     await sharp({
-      create: { width: 1024, height: 1024, channels: 4, background: "#141517" },
+      create: { width: 1024, height: 1024, channels: 4, background: "#0c0f19" },
     })
       .composite([
         {
