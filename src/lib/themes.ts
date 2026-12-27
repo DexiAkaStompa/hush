@@ -1,5 +1,5 @@
 const DESIGNS = [
-  { id: "linea", name: "Linea", description: "Chat compatta, canali a sinistra e membri richiudibili", swatches: ["#141b1f", "#1d272c", "#9fdfd0"] },
+  { id: "linea", name: "Linea", description: "Chat compatta, messaggi diretti e profilo laterale", swatches: ["#121214", "#1b1b1f", "#5865f2"] },
   { id: "abissi", name: "Abissi", description: "Blu profondo, pannelli raccolti e accenti turchesi", swatches: ["#0b0f1e", "#131a30", "#25e0c8"] },
   { id: "ardesia", name: "Ardesia", description: "Grafite e menta, con una chat più ampia", swatches: ["#171c21", "#1e242b", "#b4e9d6"] },
   { id: "inchiostro", name: "Inchiostro", description: "Toni caldi, server in alto e colonna di lettura", swatches: ["#262227", "#221e23", "#ffc6ab"] },
@@ -25,8 +25,9 @@ export type Theme = {
 };
 
 export const THEMES: readonly Theme[] = [
+  DESIGNS[0],
   { id: "liquid-glass", name: "Liquid Glass", description: "Vetro blu notte, accenti pervinca e verde acqua", swatches: ["#101321", "#2a3249", "#acbaff"] },
-  ...DESIGNS,
+  ...DESIGNS.slice(1),
   { id: "midnight", name: "Midnight", description: "AMOLED profondo, indaco tenue", swatches: ["#000000", "#0d101a", "#8998ff"] },
   { id: "tokyo-night", name: "Tokyo Night", description: "Blu notte e insegne soffuse", swatches: ["#1a1b26", "#24283b", "#7aa2f7"] },
   { id: "nord", name: "Nord", description: "Ardesia nordica, gelo e pino", swatches: ["#2e3440", "#3b4252", "#88c0d0"] },
@@ -35,6 +36,7 @@ export const THEMES: readonly Theme[] = [
 ];
 
 const STORAGE_KEY = "hush-theme";
+const DEFAULT_THEME = THEMES[0].id;
 
 export function setThemeAttributes(theme: ThemeId) {
   const { dataset } = document.documentElement;
@@ -47,8 +49,8 @@ export function setThemeAttributes(theme: ThemeId) {
 export function readTheme(): ThemeId {
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
-    return THEMES.some((theme) => theme.id === value) ? value as ThemeId : "liquid-glass";
-  } catch { return "liquid-glass"; }
+    return THEMES.find(theme => theme.id === value)?.id ?? DEFAULT_THEME;
+  } catch { return DEFAULT_THEME; }
 }
 
 let materialRevision = 0;

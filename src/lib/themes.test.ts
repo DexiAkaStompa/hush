@@ -4,20 +4,27 @@ import { createRequire } from "node:module";
 const { supportsAcrylic } = createRequire(import.meta.url)("../../electron/window-material.cjs");
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
-test("Liquid Glass is first and the default; Hush Void is last", async () => {
+test("Linea is first and the default, with Liquid Glass second and Hush Void last", async () => {
   vi.stubGlobal("window", { localStorage: { getItem: () => null } });
   const { THEMES, readTheme } = await import("./themes");
-  expect(THEMES[0].id).toBe("liquid-glass");
+  expect(THEMES[0].id).toBe("linea");
+  expect(THEMES[1].id).toBe("liquid-glass");
   expect(THEMES.at(-1)?.id).toBe("hush-void");
-  expect(readTheme()).toBe("liquid-glass");
+  expect(readTheme()).toBe("linea");
 });
-test("saved Frosted and opaque theme choices remain selected", async () => {
+test("Linea loads when theme storage is unavailable", async () => {
+  vi.stubGlobal("window", { localStorage: { getItem: () => { throw new Error("blocked"); } } });
+  const { readTheme } = await import("./themes");
+  expect(readTheme()).toBe("linea");
+});
+test("saved glass and opaque theme choices remain selected", async () => {
   let saved = "frosted-glass";
   vi.stubGlobal("window", { localStorage: { getItem: () => saved } });
   const { readTheme } = await import("./themes");
   expect(readTheme()).toBe("frosted-glass");
+  saved = "liquid-glass"; expect(readTheme()).toBe("liquid-glass");
   saved = "hush-void"; expect(readTheme()).toBe("hush-void");
-  saved = "invalid"; expect(readTheme()).toBe("liquid-glass");
+  saved = "invalid"; expect(readTheme()).toBe("linea");
 });
 
 test("all approved designs persist and clear their layout attributes on returning to a classic theme", async () => {
@@ -37,7 +44,7 @@ test("all approved designs persist and clear their layout attributes on returnin
   applyTheme("frosted-glass");
   expect(h.dataset.design).toBeUndefined();
   stored.set("hush-theme", "carta");
-  expect(readTheme()).toBe("liquid-glass");
+  expect(readTheme()).toBe("linea");
 });
 
 function harness(setMaterial?: (enabled: boolean) => Promise<boolean>, reduced = false) {

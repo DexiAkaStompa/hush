@@ -6,12 +6,14 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
   ChevronRight,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   Search,
   Users,
@@ -60,6 +62,88 @@ const statusLabels = {
   dnd: "Non disturbare",
   offline: "Offline",
 };
+function useSharedSpaces(userId: string, spaces: Space[]) {
+  const [shared, setShared] = useState<SharedProfileSpace[] | null>(null);
+  const [detailsError, setDetailsError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setShared(null);
+    setDetailsError("");
+    loadSharedProfileSpaces(userId, spaces)
+      .then((rows) => {
+        if (active) setShared(rows);
+      })
+      .catch((e) => {
+        if (active) setDetailsError(readableError(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId, spaces]);
+  return { shared, detailsError };
+}
+
+export function DirectProfilePanel({
+  profile, spaces, status, friendshipAction, onSelectSpace, onClose, onExpand, onMenu, closeRef,
+}: Pick<Props, "profile" | "spaces" | "status" | "friendshipAction" | "onSelectSpace" | "onClose"> & {
+  onExpand: (anchor: HTMLElement) => void;
+  onMenu: (x: number, y: number) => void;
+  closeRef: Ref<HTMLButtonElement>;
+}) {
+  const { shared, detailsError } = useSharedSpaces(profile.id, spaces);
+  return (
+    <div className="linea-contact" onContextMenu={event => {
+      if (window.getSelection()?.toString()) return;
+      event.preventDefault();
+      onMenu(event.clientX, event.clientY);
+    }}>
+      <div className="hush-profile-cover" style={{ backgroundColor: profile.avatar_color }}>
+        <ProfileImage path={profile.banner_path} alt="" />
+      </div>
+      <div className="hush-profile-top-actions">
+        {friendshipAction}
+        <button className="hush-profile-close" aria-label="Altre azioni sul contatto" onClick={event => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          onMenu(rect.left, rect.bottom);
+        }}><MoreHorizontal size={16} /></button>
+        <button ref={closeRef} className="hush-profile-close linea-dismiss" aria-label="Nascondi profilo" onClick={onClose}><X size={15} /></button>
+      </div>
+      <div className="hush-profile-body">
+        <div className="hush-profile-avatar-row">
+          <button className="hush-profile-avatar" style={avatarStyle(profile.avatar_color)}
+            aria-label="Apri profilo completo" onClick={event => onExpand(event.currentTarget)}>
+            {initialsFor(profile.display_name)}
+            <ProfileImage path={profile.avatar_path} alt="" />
+            <i className={`hush-profile-status ${status}`} />
+          </button>
+          <span className="hush-profile-status-label">{statusLabels[status]}</span>
+        </div>
+        <h2 id="workspace-members-heading">{profile.display_name}</h2>
+        <p className="hush-profile-username">@{profile.username}</p>
+        {profile.bio && <p className="hush-profile-bio">{profile.bio}</p>}
+        {profile.created_at && <div className="linea-joined">
+          <strong>Membro da</strong>
+          <time dateTime={profile.created_at}>{formatDate(profile.created_at)}</time>
+        </div>}
+        {detailsError && <p className="hush-profile-muted">Server in comune non disponibili</p>}
+        {!!shared?.length && <section className="linea-shared">
+          <h3>Server in comune · {shared.length}</h3>
+          {shared.map(({ space }) => (
+            <button key={space.id} onClick={() => onSelectSpace(space.id)}>
+              <span className="profile-space-icon" style={{ backgroundColor: space.accent_color ?? "var(--panel-raised)" }}>
+                {safeCommunityImage(space.icon_data) ? <img src={space.icon_data!} alt="" /> : initialsFor(space.name)}
+              </span>
+              <span>{space.name}</span>
+              <ChevronRight size={14} />
+            </button>
+          ))}
+        </section>}
+      </div>
+      <button className="linea-expand" onClick={event => onExpand(event.currentTarget)}>Visualizza il profilo completo</button>
+    </div>
+  );
+}
+
 export function UserProfile({
   profile,
   selfId,
@@ -78,9 +162,7 @@ export function UserProfile({
   friendshipAction,
 }: Props) {
   const [expanded, setExpanded] = useState(initialExpanded),
-    [tab, setTab] = useState<"about" | "shared">("about"),
-    [shared, setShared] = useState<SharedProfileSpace[] | null>(null),
-    [detailsError, setDetailsError] = useState("");
+    [tab, setTab] = useState<"about" | "shared">("about");
   const panel = useRef<HTMLElement>(null),
     previousFocus = useRef(document.activeElement as HTMLElement | null),
     closeRef = useRef(onClose),
@@ -88,22 +170,7 @@ export function UserProfile({
   closeRef.current = onClose;
   const [position, setPosition] = useState({ left: 12, top: 12 }),
     [positioned, setPositioned] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setShared(null);
-    setDetailsError("");
-    loadSharedProfileSpaces(profile.id, spaces)
-      .then((rows) => {
-        if (active) setShared(rows);
-      })
-      .catch((e) => {
-        if (active) setDetailsError(readableError(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [profile.id, spaces]);
-  useEffect(
+  const { shared, detailsError } = useSharedSpaces(profile.id, spaces);  useEffect(
     () => () => {
       if (previousFocus.current?.isConnected) previousFocus.current.focus();
     },

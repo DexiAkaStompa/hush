@@ -1,7 +1,7 @@
 import { avatarStyle } from "./lib/avatar-style";
 import { useMobileLayout } from "./lib/use-mobile-layout";
 import { mapConcurrent } from "./lib/async-pool";
-import { UserProfile } from "./components/UserProfile";
+import { DirectProfilePanel, UserProfile } from "./components/UserProfile";
 import { MessageSearch } from "./components/MessageSearch";
 import { SidebarResize } from "./components/SidebarResize";
 import { isMessageContinuation } from "./lib/message-layout";
@@ -19,6 +19,8 @@ import type { Session, RealtimeChannel } from "@supabase/supabase-js";
 import {
   ArrowLeft,
   ArrowRight,
+  Inbox,
+  Star,
   MoreHorizontal,
   Bell,
   BellOff,
@@ -282,6 +284,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   const [mobileBrowsing, setMobileBrowsing] = useState(true);
   const [chatActionsOpen, setChatActionsOpen] = useState(false);
   const [dmQuery, setDmQuery] = useState("");
+  const [dmFilter, setDmFilter] = useState<"unread" | "favorites" | "groups" | null>(null);
   useEffect(() => { setChatActionsOpen(false); }, [activeConversationId]);
 
   const [modal, setModal] = useState<ModalKind>(null);
@@ -297,7 +300,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   const [inviteGroup, setInviteGroup] = useState<{ conversation: Conversation; members: Profile[] } | null>(null);
   const [workspacePreferences, setWorkspacePreferences] = useState(() => readWorkspacePreferences(session.user.id));
   useEffect(() => { saveWorkspacePreferences(session.user.id, workspacePreferences); }, [session.user.id, workspacePreferences]);
-  const [dmDetails, setDmDetails] = useState<Record<string, { recipient: Profile | null; lastMessage?: string | null }>>({});
+  const [dmDetails, setDmDetails] = useState<Record<string, { recipient: Profile | null; memberCount?: number; lastMessage?: string | null }>>({});
   const [incomingCall, setIncomingCall] = useState<IncomingCallPayload | null>(null);
   const callActive = stage.open || Boolean(incomingCall);
   useEffect(() => {
@@ -354,7 +357,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
             // Key not yet available
           }
         }
-        return [dm.id, { recipient, lastMessage }] as const;
+        return [dm.id, { recipient, memberCount: recipients[dm.id]?.allMembers.length, lastMessage }] as const;
       });
       const details = Object.fromEntries(entries);
       setDmDetails((prev) => ({ ...prev, ...details }));
@@ -456,12 +459,19 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     const { pinned, favorites } = workspacePreferences;
     const sorted = sortWorkspaceItems(directMessages, [...pinned, ...favorites.filter(id => !pinned.includes(id))]);
     const query = dmQuery.trim().toLocaleLowerCase();
-    if (!query || (!isMobile && !glassDesktop && !lineaDesktop)) return sorted;
+    if (!lineaDesktop && (!query || (!isMobile && !glassDesktop))) return sorted;
     return sorted.filter(conversation => {
+      if (lineaDesktop) {
+        if (dmFilter === "unread" && !unreads[conversation.id]?.unread_count) return false;
+        if (dmFilter === "favorites" && !favorites.includes(conversation.id)) return false;
+        if (dmFilter === "groups" && !conversation.identity_customized && !conversation.icon_data
+          && !conversation.description && (dmDetails[conversation.id]?.memberCount ?? 0) <= 2) return false;
+      }
+      if (!query) return true;
       const person = dmDetails[conversation.id]?.recipient;
       return `${conversation.name} ${person?.display_name ?? ""} ${person?.username ?? ""}`.toLocaleLowerCase().includes(query);
     });
-  }, [directMessages, workspacePreferences, dmQuery, dmDetails, isMobile, glassDesktop, lineaDesktop]);
+  }, [directMessages, workspacePreferences, dmQuery, dmDetails, dmFilter, unreads, isMobile, glassDesktop, lineaDesktop]);
 
   const activeSpace = useMemo(() => spaces.find((space) => space.id === activeSpaceId) ?? null, [activeSpaceId, spaces]);
   const conversations = useMemo(() => [...channels, ...directMessages], [channels, directMessages]);
@@ -1672,14 +1682,17 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       {!loading && textChannels.length === 0 ? <p className="sidebar-empty">Nessun canale di testo</p> : null}
     </div>
   ) : null;
+  const directContact = lineaDesktop && !activeSpaceId && activeConversation?.kind === "group_dm"
+    && !activeConversation.identity_customized && !activeConversation.icon_data && !activeConversation.description
+    && members.length === 2 ? members.find(person => person.id !== session.user.id) : undefined;
   const membersMode = wideLayout ? "docked" : "overlay";
   const canToggleMembers = theme === "notturno" || (dockableMembers && !!activeConversation);
   const membersOpen = canToggleMembers && !(isMobile && mobileBrowsing)
     && (dockableMembers ? membersPanel[membersMode] : showThemeMembers);
-  const peopleOverlay = glass && membersOpen && !wideLayout;
+  const peopleOverlay = (glass || lineaDesktop) && membersOpen && !wideLayout;
   useEffect(() => {
     if (peopleOverlay) memberCloseRef.current?.focus({ preventScroll: true });
-  }, [peopleOverlay]);
+  }, [peopleOverlay, directContact?.id]);
   const changeThemeMembers = (open: boolean) => {
     if (dockableMembers) setMembersPanel(previous => ({ ...previous, [membersMode]: open }));
     else setShowThemeMembers(open);
@@ -1689,8 +1702,8 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
     (memberToggleRef.current ?? actionsTrigger.current)?.focus();
   };
   const memberToggle = canToggleMembers ? (
-    <button type="button" ref={memberToggleRef} className="theme-members-toggle" aria-label="Persone" title={membersOpen ? "Nascondi persone" : "Mostra persone"} aria-expanded={membersOpen}
-      aria-controls="workspace-members" onClick={() => changeThemeMembers(!membersOpen)}><UsersRound size={19} /></button>
+    <button type="button" ref={memberToggleRef} className="theme-members-toggle" aria-label={directContact ? "Profilo" : "Persone"} title={directContact ? (membersOpen ? "Nascondi profilo" : "Mostra profilo") : (membersOpen ? "Nascondi persone" : "Mostra persone")} aria-expanded={membersOpen}
+      aria-controls="workspace-members" onClick={() => changeThemeMembers(!membersOpen)}>{directContact ? <UserRound size={18} /> : <UsersRound size={19} />}</button>
   ) : null;
 
   const callButton = activeConversation && (
@@ -1732,6 +1745,10 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
               {activeConversation.kind === "voice_channel" && <button onClick={()=>void copyText(`hush://channel/${activeConversation.id}`).then(()=>setToast("Link del canale copiato")).catch(()=>setToast("Impossibile copiare il link."))} aria-label="Copia link del canale" title="Condividi questo canale"><Copy size={17}/></button>}{activeSpace ? <button onClick={createInvite} aria-label="Copia invito"><UserPlus size={19} /></button> : null}
               {["channel", "voice_channel"].includes(activeConversation.kind) && activeSpace?.owner_id === session.user.id ? <button className="delete-channel" onClick={deleteChannel} aria-label="Elimina canale" title="Elimina canale"><Trash2 size={17} /></button> : null}
               {!useActionSheet && compactChatTools && pinsButton}
+              {directContact && <button type="button" aria-label="Crea gruppo" title="Crea un gruppo con questo contatto"
+                onClick={() => { openModal("dm"); setFormPrimary("Nuovo gruppo"); setFormSecondary(directContact.username); }}>
+                <UserPlus size={18} />
+              </button>}
               {!useActionSheet && !lineaDesktop && searchButton}
             </div>) : null;
 
@@ -1754,6 +1771,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
       </section>
     ) : null}
     <div className="user-panel" ref={statusMenuRef}>
+      {lineaDesktop && profile.banner_path && <ProfileImage className="linea-user-cover" path={profile.banner_path} alt="" />}
       <button
         type="button"
         className="user-status-avatar-btn"
@@ -1833,7 +1851,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   const recipientName = activeConversation && !activeSpaceId && !activeConversation.identity_customized
     && !activeConversation.description && !activeConversation.icon_data
     ? dmDetails[activeConversation.id]?.recipient?.display_name : undefined;
-  const conversationLabel = recipientName || activeConversation?.name || (activeSpaceId ? "Il tuo spazio Hush" : "Amici");
+  const conversationLabel = directContact?.display_name || recipientName || activeConversation?.name || (activeSpaceId ? "Il tuo spazio Hush" : "Amici");
   const memberCount = members.length === 1 ? "1 membro" : `${members.length} membri`;
   const chatHeader = (
     <header className={`chat-header ${safeCommunityImage(activeConversation?.banner_data) ? "has-conversation-banner" : ""}`}>
@@ -1845,22 +1863,22 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
         } else setSidebarOpen(true);
       }} aria-label={isMobile ? "Torna alle conversazioni" : "Apri menu"}>{isMobile ? <ArrowLeft size={23}/> : <Menu size={20} />}</button>
       {isMobile && activeConversation && !safeCommunityImage(activeConversation.icon_data) && !activeSpaceId && dmDetails[activeConversation.id]?.recipient && <span className="mobile-conversation-avatar" aria-hidden="true" style={avatarStyle(dmDetails[activeConversation.id].recipient!.avatar_color)}>{initialsFor(dmDetails[activeConversation.id].recipient!.display_name)}<ProfileImage path={dmDetails[activeConversation.id].recipient!.avatar_path} alt=""/></span>}
-      {safeCommunityImage(activeConversation?.icon_data)?<img className="conversation-header-icon" src={activeConversation!.icon_data!} alt=""/>:activeConversation?.kind === "voice_channel" ? <Volume2 size={21} className="hash-icon voice-icon" /> : activeConversation ? <Hash size={21} className="hash-icon" /> : <ShieldCheck size={21} className="hash-icon" />}
+      {directContact ? <button className="linea-contact-avatar" aria-label={`Profilo di ${directContact.display_name}`} onClick={event => openUserProfile(directContact, event.currentTarget)}><Avatar profile={directContact} /></button> : safeCommunityImage(activeConversation?.icon_data)?<img className="conversation-header-icon" src={activeConversation!.icon_data!} alt=""/>:activeConversation?.kind === "voice_channel" ? <Volume2 size={21} className="hash-icon voice-icon" /> : activeConversation ? <Hash size={21} className="hash-icon" /> : <ShieldCheck size={21} className="hash-icon" />}
       <div className="channel-heading">
-        <button className="conversation-identity-trigger" title={activeConversation ? `${conversationLabel} · Informazioni e aspetto` : undefined}
-          disabled={!activeConversation} onClick={() => activeConversation && setIdentityTarget({
+        <button className="conversation-identity-trigger" title={directContact ? "Visualizza profilo" : activeConversation ? `${conversationLabel} · Informazioni e aspetto` : undefined}
+          disabled={!activeConversation} onClick={event => directContact ? openUserProfile(directContact, event.currentTarget, true) : activeConversation && setIdentityTarget({
             kind: "conversation", id: activeConversation.id, value: activeConversation, readOnly: !!activeConversation.space_id && !canManageSpace,
           })}>
           <strong>{conversationLabel}</strong>
           {activeConversation?.description && <small title={activeConversation.description}>{activeConversation.description}</small>}
         </button>
-        {activeConversation ? (members.length > 0 && <span>{glass && isMobile && textChat && keyStatus === "ready" && <LockKeyhole size={12} aria-label="Cifratura end-to-end attiva" />}{memberCount}{activeConversation.kind === "voice_channel" && " · canale vocale"}</span>) : <span>Benvenuto, {profile.display_name}</span>}
+        {directContact ? null : activeConversation ? (members.length > 0 && <span>{glass && isMobile && textChat && keyStatus === "ready" && <LockKeyhole size={12} aria-label="Cifratura end-to-end attiva" />}{memberCount}{activeConversation.kind === "voice_channel" && " · canale vocale"}</span>) : <span>Benvenuto, {profile.display_name}</span>}
       </div>
       {glassDesktop && cipherButton}
       {quickActions}
       {(!glass || desktopLayout) && memberToggle}
       {!glass && compactChatTools && wideLayout && cipherButton}
-      {lineaDesktop && activeConversation && activeConversation.kind !== "voice_channel" && <button type="button" className="linea-message-search" aria-label="Cerca nei messaggi del canale" aria-expanded={showSearch} aria-controls={showSearch ? "message-search" : undefined} onClick={openMessageSearch} title="Cerca nei messaggi · Ctrl+K"><span>Cerca in {activeConversation.name}</span><Search size={15} /></button>}
+      {lineaDesktop && activeConversation && activeConversation.kind !== "voice_channel" && <button type="button" className="linea-message-search" aria-label="Cerca nei messaggi del canale" aria-expanded={showSearch} aria-controls={showSearch ? "message-search" : undefined} onClick={openMessageSearch} title="Cerca nei messaggi · Ctrl+K"><span>Cerca {conversationLabel}</span><Search size={15} /></button>}
     </header>
   );
 
@@ -1969,12 +1987,12 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
   }, [timelineRoom, displayedMessages, session.user.id, roleContext, members, extras.reactions, messageLookup, lineaDesktop, roomKey, memberProfilesMap, groupAdjacentMessages, userStatus, pinnedMessageIds, canWrite, canReact, canPin, canManageMessages, refreshExtras]);
 
   return (
-    <div className="app-shell" data-mobile-view={mobileBrowsing ? "browse" : "content"} data-members-open={membersOpen ? "true" : undefined} data-linea-call={lineaDesktop && stage.expanded ? "true" : undefined}>
+    <div className="app-shell" data-direct-contact={directContact ? "true" : undefined} data-mobile-view={mobileBrowsing ? "browse" : "content"} data-members-open={membersOpen ? "true" : undefined} data-linea-call={lineaDesktop && stage.expanded ? "true" : undefined}>
       <DotPattern />
       {glass && window.hushWindow && <div className="glass-title"><BrandMark size={17} /> Hush</div>}
-      {lineaDesktop && <div className="linea-titlebar"><nav aria-label="Cronologia di navigazione"><button type="button" disabled={!history.back.length} onClick={() => goInHistory("back")} aria-label="Indietro" title="Indietro"><ArrowLeft size={16} /></button><button type="button" disabled={!history.forward.length} onClick={() => goInHistory("forward")} aria-label="Avanti" title="Avanti"><ArrowRight size={16} /></button></nav><span>{activeSpace?.name ?? "Messaggi diretti"}</span></div>}
+      {lineaDesktop && <div className="linea-titlebar"><nav aria-label="Cronologia di navigazione"><button type="button" disabled={!history.back.length} onClick={() => goInHistory("back")} aria-label="Indietro" title="Indietro"><ArrowLeft size={16} /></button><button type="button" disabled={!history.forward.length} onClick={() => goInHistory("forward")} aria-label="Avanti" title="Avanti"><ArrowRight size={16} /></button></nav><span><BrandMark size={16} /><span>{activeSpace?.name ?? "Messaggi diretti"}</span></span></div>}
       <aside className="server-rail" aria-label="Server" onClickCapture={() => { setMobileBrowsing(true); setSidebarOpen(false); }}>
-        <div className={`rail-item ${activeSpaceId === null ? "is-selected" : ""}`}><button className={`brand-mark ${activeSpaceId === null ? "selected" : ""}`} aria-current={activeSpaceId===null?"page":undefined} onClick={() => { recordNavigation(null, null); setActiveSpaceId(null); setActiveConversationId(null); setStage((current) => current.open ? { ...current, expanded: false } : current); }} aria-label={`Messaggi diretti e amici${incomingFriendRequests ? `, ${incomingFriendRequests} richieste ricevute` : ""}`} title="Messaggi diretti e amici"><BrandMark size={28} />{incomingFriendRequests>0&&<span className="friends-rail-badge">{incomingFriendRequests}</span>}</button></div>
+        <div className={`rail-item ${activeSpaceId === null ? "is-selected" : ""}`}><button className={`brand-mark ${activeSpaceId === null ? "selected" : ""}`} aria-current={activeSpaceId===null?"page":undefined} onClick={() => { setDmFilter(null); recordNavigation(null, null); setActiveSpaceId(null); setActiveConversationId(null); setStage((current) => current.open ? { ...current, expanded: false } : current); }} aria-label={`Messaggi diretti e amici${incomingFriendRequests ? `, ${incomingFriendRequests} richieste ricevute` : ""}`} title="Messaggi diretti e amici"><BrandMark size={28} />{incomingFriendRequests>0&&<span className="friends-rail-badge">{incomingFriendRequests}</span>}</button></div>
         <div className="rail-rule" />
         {sortWorkspaceItems(spaces, workspacePreferences.serverOrder).map((space) => (
           <div className={`rail-item ${activeSpaceId===space.id?"is-selected":""}`} key={space.id}><button className={`server-icon ${activeSpaceId === space.id ? "selected" : ""}`} aria-current={activeSpaceId===space.id?"page":undefined} onClick={() => { if (space.id !== activeSpaceId) recordNavigation(space.id, null); selectSpace(space.id); }} aria-label={space.name} title={space.name} onContextMenu={event => openServerMenu(event, space)}>{safeCommunityImage(space.icon_data)?<img className="community-icon-img" src={space.icon_data!} alt=""/>:initialsFor(space.name)}{allTextConversations.some(conv=>conv.space_id===space.id && (unreads[conv.id]?.unread_count??0)>0) && <i className="server-unread-dot"/>}</button></div>
@@ -1992,7 +2010,19 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
         <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Chiudi menu"><X size={18} /></button>
         {isMobile && !activeSpace && <div className="mobile-browse-tools"><label><Search size={18}/><input type="search" value={dmQuery} onChange={event => setDmQuery(event.target.value)} placeholder="Cerca una conversazione" aria-label="Cerca una conversazione" /></label><button onClick={() => openModal("dm")} aria-label="Nuova conversazione"><Plus size={21}/></button></div>}
         <div className="sidebar-scroll">
-          {!activeSpace && <button className="friends-nav" aria-current={!activeConversationId ? "page" : undefined} onClick={() => {recordNavigation(null,null);setActiveSpaceId(null);setActiveConversationId(null);setSidebarOpen(false);setStage(current=>current.open?{...current,expanded:false}:current);}}><UserPlus size={17}/> Amici{friendships.entries.some(row=>row.status==="pending"&&row.recipient_id===session.user.id)&&<span aria-label="Richieste di amicizia ricevute">{friendships.entries.filter(row=>row.status==="pending"&&row.recipient_id===session.user.id).length}</span>}</button>}
+          {!activeSpace && <button className="friends-nav" aria-current={!activeConversationId ? "page" : undefined} onClick={() => {setDmFilter(null);recordNavigation(null,null);setActiveSpaceId(null);setActiveConversationId(null);setSidebarOpen(false);setStage(current=>current.open?{...current,expanded:false}:current);}}><UserPlus size={17}/> Amici{friendships.entries.some(row=>row.status==="pending"&&row.recipient_id===session.user.id)&&<span aria-label="Richieste di amicizia ricevute">{friendships.entries.filter(row=>row.status==="pending"&&row.recipient_id===session.user.id).length}</span>}</button>}
+          {lineaDesktop && !activeSpace && <nav className="linea-inbox" aria-label="Filtra messaggi diretti">
+            {([
+              ["unread", "Non letti", Inbox],
+              ["favorites", "Preferiti", Star],
+              ["groups", "Gruppi", UsersRound],
+            ] as const).map(([id, label, Icon]) => (
+              <button type="button" key={id} aria-pressed={dmFilter === id}
+                onClick={() => setDmFilter(current => current === id ? null : id)}>
+                <Icon size={17} />{label}{dmFilter === id && <X size={14} />}
+              </button>
+            ))}
+          </nav>}
           {activeSpace ? (
             <>
               {!quotaChannelTabs && textChannelSection}
@@ -2033,7 +2063,9 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                 const partner = details?.recipient;
                 const isGroup=!!conversation.identity_customized||!!conversation.icon_data||!!conversation.description;
                 const displayName = isGroup ? conversation.name : (partner?.display_name || conversation.name);
-                const snippet = details?.lastMessage || "Nessun messaggio";
+                const snippet = lineaDesktop && (isGroup || (details?.memberCount ?? 0) > 2) && details?.memberCount
+                  ? `${details.memberCount} ${details.memberCount === 1 ? "membro" : "membri"}`
+                  : details?.lastMessage || (lineaDesktop ? "" : "Nessun messaggio");
                 const avatarColor = conversation.identity_customized?identityColor(conversation.accent_color):(partner?.avatar_color || "#73b7ff");
 
                 return (
@@ -2063,12 +2095,12 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                     {partner && <i className={`dm-presence status-${onlineUserIds.includes(partner.id) ? (remoteStatuses[partner.id] === "dnd" ? "dnd" : "online") : "invisible"}`} aria-label={onlineUserIds.includes(partner.id) ? "Online" : "Offline"}/>}
                     <span className="dm-copy">
                       <strong className="dm-name">{displayName}{workspacePreferences.pinned.includes(conversation.id) && <span className="workspace-row-marker" title="Conversazione fissata">◆</span>}{workspacePreferences.favorites.includes(conversation.id) && <span className="workspace-row-marker" title="Preferiti">★</span>}{!!unreads[conversation.id]?.unread_count && <span className="unread-badge">{unreads[conversation.id].unread_count}</span>}{isChatMuted(conversation.id) ? <BellOff size={12} className="sidebar-mute-icon" /> : null}</strong>
-                      <small className="dm-snippet">{snippet}</small>
+                      {snippet && <small className="dm-snippet">{snippet}</small>}
                     </span>
                   </button>
                 );
               })}
-              {!loading && !visibleConversations.length ? <p className="sidebar-empty">{dmQuery.trim() ? "Nessuna conversazione trovata." : "Usa + per iniziare una conversazione."}</p> : null}
+              {!loading && !visibleConversations.length ? <p className="sidebar-empty">{dmQuery.trim() ? "Nessuna conversazione trovata." : lineaDesktop && dmFilter ? ({ unread: "Hai letto tutto.", favorites: "Aggiungi una chat ai preferiti con il tasto destro.", groups: "Nessun gruppo." })[dmFilter] : "Usa + per iniziare una conversazione."}</p> : null}
             </div>
           )}
         </div>
@@ -2223,7 +2255,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   aria-label="Allega file"
                   title="Allega un file · conservato per 12 mesi"
                 >
-                  {isMobile ? <Plus size={22}/> : <Paperclip size={19} />}
+                  {isMobile || lineaDesktop ? <Plus size={22}/> : <Paperclip size={19} />}
                 </button>
                 <textarea rows={1} maxLength={8000}
                   ref={messageInputRef}
@@ -2235,7 +2267,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
                   onKeyDown={event => {if(!event.nativeEvent.isComposing&&mentionOptions.length){if(event.key==="ArrowDown"||event.key==="ArrowUp"){event.preventDefault();setMentionIndex(index=>(index+(event.key==="ArrowDown"?1:-1)+mentionOptions.length)%mentionOptions.length);return;}if((event.key==="Enter"&&!event.shiftKey)||event.key==="Tab"){event.preventDefault();insertMention(mentionOptions[Math.min(mentionIndex,mentionOptions.length-1)]);return;}if(event.key==="Escape"){event.preventDefault();event.stopPropagation();setMentionDismissed(true);return;}}if(event.key === "Enter" && !isMobile && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault();event.currentTarget.form?.requestSubmit();}}}
                   disabled={!canWrite || keyStatus !== "ready" || uploadingMedia}
                   placeholder={keyStatus !== "ready" ? "Chat non disponibile" : !canWrite ? "Canale in sola lettura"
-                    : uploadingMedia ? "Cifratura e caricamento file…" : isMobile || conversationLabel.length > 22 ? "Scrivi un messaggio…" : `Scrivi in ${conversationLabel}`}
+                    : uploadingMedia ? "Cifratura e caricamento file…" : lineaDesktop ? `Invia un messaggio in ${directContact ? "@" : activeSpace ? "#" : ""}${conversationLabel}` : isMobile || conversationLabel.length > 22 ? "Scrivi un messaggio…" : `Scrivi in ${conversationLabel}`}
                   aria-label="Messaggio"
                 />
                 <div className="composer-emoji-wrap">
@@ -2273,7 +2305,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
         )}
       </main>
 
-      {peopleOverlay && <button className="people-scrim" tabIndex={-1} aria-label="Chiudi elenco persone" onClick={closeThemeMembers} />}
+      {peopleOverlay && <button className="people-scrim" tabIndex={-1} aria-label={directContact ? "Chiudi profilo" : "Chiudi elenco persone"} onClick={closeThemeMembers} />}
       <aside className="member-sidebar" id="workspace-members" aria-labelledby="workspace-members-heading" onKeyDown={event => {
         if (canToggleMembers && event.key === "Escape" && !event.defaultPrevented && !viewedProfile && !contextMenu) {
           event.stopPropagation();
@@ -2289,6 +2321,15 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
           }
         }
       }}>
+        {directContact ? (membersOpen && <DirectProfilePanel
+          key={directContact.id} profile={directContact} spaces={spaces} closeRef={memberCloseRef}
+          status={remoteStatuses[directContact.id] === "dnd" ? "dnd" : onlineUserIds.includes(directContact.id) ? "online" : "offline"}
+          friendshipAction={<FriendActions compact user={directContact} friendships={friendships} />}
+          onClose={closeThemeMembers}
+          onMenu={(x, y) => setContextMenu({ x, y, user: directContact, inCall: stage.open })}
+          onExpand={anchor => openUserProfile(directContact, anchor, true)}
+          onSelectSpace={id => { recordNavigation(id, null); selectSpace(id); }}
+        />) : <>
         <div className="member-heading"><span id="workspace-members-heading">{lineaDesktop ? "Membri" : "Persone"}</span>{members.length > 0 && <span>{members.length}</span>}{canToggleMembers && <button type="button" ref={memberCloseRef} className="theme-members-close" aria-label="Nascondi persone" title="Nascondi persone" onClick={closeThemeMembers}><X size={16} /></button>}</div>
         <div className="member-list">
           {glass && !members.length && <p className="sidebar-empty">{keyStatus === "loading" ? "Caricamento…" : "Elenco non disponibile"}</p>}
@@ -2316,6 +2357,7 @@ export function WorkspaceApp({ session, theme, onThemeChange }: { session: Sessi
         </div>
         {activeConversation?.kind === "group_dm" && (activeConversation.identity_customized || members.length > 2) && <button className="invite-group-button" onClick={() => openGroupInvite(activeConversation)}><UserPlus size={17}/> Invita al gruppo</button>}
         <div className="privacy-note"><ShieldCheck size={16} /><p><strong>{keyStatus === "ready" ? "Chiave verificata" : "Supabase connesso"}</strong><span>{identity ? `Dispositivo ${identity.id.slice(0, 8)}` : "Registrazione dispositivo…"}</span></p><i className={`backend-light backend-${keyStatus === "error" ? "degraded" : "ready"}`} /></div>
+        </>}
       </aside>
 
       {confirmAction&&<Modal title={confirmAction.title} description={confirmAction.description} onClose={()=>{if(!busy)setConfirmAction(null);}}><div className="modal-form">{formError&&<p className="auth-error" role="alert">{formError}</p>}<button type="button" className="modal-primary" disabled={busy} onClick={()=>setConfirmAction(null)}>Annulla</button><button type="button" className="danger-action" disabled={busy} onClick={()=>void runAction(async()=>{await confirmAction.action();setConfirmAction(null);})}>{busy?"Attendi…":confirmAction.label}</button></div></Modal>}

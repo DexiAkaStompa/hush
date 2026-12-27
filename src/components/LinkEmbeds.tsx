@@ -115,7 +115,7 @@ function LinkEmbed({
     }
   };
   return (
-    <div ref={root} className={`link-embed ${invite ? "link-invite" : ""}`}>
+    <div ref={root} className={`link-embed ${invite ? "link-invite" : ""} ${voice ? "link-voice" : ""}`}>
       <button
         className="link-embed-dismiss"
         aria-label="Nascondi anteprima del link"

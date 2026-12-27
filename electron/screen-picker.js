@@ -1,4 +1,4 @@
-document.documentElement.dataset.theme = new URLSearchParams(window.location.search).get("theme") || "liquid-glass";
+document.documentElement.dataset.theme = new URLSearchParams(window.location.search).get("theme") || "linea";
 const sourcesRoot = document.getElementById("sources");
 const cancelButton = document.getElementById("cancel");
 

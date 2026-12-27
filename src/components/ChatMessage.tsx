@@ -426,6 +426,12 @@ export function ChatMessage({
         )}
       </div>
       <div className={`message-toolbar ${menu ? "is-open" : ""}`}>
+        {quickReactions && canReact && <div className="linea-hover-reactions">
+          {["👌", "🫡", "✅"].map(emoji => (
+            <button type="button" key={emoji} aria-label={`Reagisci ${emoji}`} disabled={busy}
+              onClick={() => void run(() => onReact(emoji))}>{emoji}</button>
+          ))}
+        </div>}
         <button onClick={onReply} aria-label="Rispondi">
           <CornerUpLeft size={15} />
         </button>
