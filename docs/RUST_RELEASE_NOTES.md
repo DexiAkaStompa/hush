@@ -7,6 +7,12 @@ ricevere i loro pacchetti esistenti.
 Rust è il download principale di [hush.contact](https://hush.contact/) su
 Windows x64. Per una nuova installazione puoi scaricare direttamente Hush Rust.
 
+## Novità della 0.5.75
+
+- **Linea** è il tema predefinito per le nuove installazioni. Se hai già un tema salvato lo mantieni. Per provare Linea, apri **Impostazioni → Aspetto → Linea**.
+- In Linea puoi filtrare le conversazioni per messaggi non letti, preferiti e gruppi. Nelle chat a due trovi il profilo del contatto e i server in comune sulla destra.
+- Passa il mouse su un messaggio per reagire con un clic. Nelle finestre strette puoi chiudere il profilo con Esc o facendo clic fuori dal pannello.
+
 ## Novità della 0.5.74
 
 Su Windows la finestra risponde più rapidamente quando la sposti o ne trascini
